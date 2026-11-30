@@ -89,11 +89,15 @@ app.post("/api/captions/generate",async(req,res)=>{
  try {
   const {topic,language="English",tone="Attractive",keywords=""}=req.body;
   if(!String(topic||"").trim()) throw Error("Enter a topic or describe the post first.");
-  if(!process.env.OPENAI_API_KEY) throw Error("AI Caption Generator needs OPENAI_API_KEY. Add it in Render Environment Variables to enable AI generation.");
+  if(!process.env.GEMINI_API_KEY) throw Error("AI Caption Generator needs GEMINI_API_KEY. Add your Google AI Studio key in Render Environment Variables.");
   const prompt=`Write 3 ready-to-post Telegram captions in ${language}. Tone: ${tone}. Topic/context: ${topic}. Keywords: ${keywords}. Keep each caption distinct, concise, engaging, and truthful. Do not invent offers, guarantees, or facts. Include suitable emojis and a few relevant hashtags. Return only the 3 captions, separated by a line containing --- .`;
-  const response=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"Authorization":`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4o-mini",messages:[{role:"user",content:prompt}],temperature:0.8})});
-  const data=await response.json(); if(!response.ok) throw Error(data.error?.message||"AI caption request failed.");
-  res.json({captions:(data.choices?.[0]?.message?.content||"").split(/\n\s*---\s*\n/).map(x=>x.trim()).filter(Boolean)});
+  const model=process.env.GEMINI_MODEL||"gemini-2.5-flash";
+  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.8}})});
+  const data=await response.json(); if(!response.ok) throw Error(data.error?.message||"Gemini caption request failed.");
+  const generated=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n");
+  const captions=generated.split(/\n\s*---\s*\n/).map(x=>x.trim()).filter(Boolean);
+  if(!captions.length) throw Error("Gemini returned no captions. Please try again.");
+  res.json({captions});
  } catch(e){fail(res,e);}
 });
 
