@@ -7,6 +7,7 @@ const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+app.set("trust proxy", 1);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false }
 });
@@ -22,6 +23,17 @@ function auth(req,res,next) {
   if (pin !== ADMIN_PIN) return res.status(401).json({error:"Admin PIN is incorrect."});
   next();
 }
+// Public tracking redirect: visitors are redirected to the destination after a click is logged.
+app.get("/r/:code", async (req,res)=>{
+ try {
+  const link=await db("link_campaigns",supabase.from("link_campaigns").select("id,destination_url").eq("code",req.params.code).eq("active",true).single());
+  const ua=String(req.get("user-agent")||"");
+  const ip=String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim();
+  const visitor_hash=crypto.createHash("sha256").update(`${ip}|${ua}|${process.env.TRACKING_SALT||"tm-link-tracker"}`).digest("hex");
+  await supabase.from("link_clicks").insert({campaign_id:link.id,visitor_hash,user_agent:ua.slice(0,500)});
+  return res.redirect(302,link.destination_url);
+ } catch(e){ return res.status(404).send("Tracking link not found or inactive."); }
+});
 app.use("/api", auth);
 const upload = multer({storage:multer.memoryStorage(), limits:{fileSize:50*1024*1024}});
 const fail = (res,error) => res.status(400).json({error:error.message || String(error)});
@@ -50,6 +62,41 @@ async function uploadMedia(file) {
   return {url:data.publicUrl,key,mime:file.mimetype,name:file.originalname};
 }
 app.get("/api/health",(_,res)=>res.json({ok:true,storage:"supabase"}));
+app.get("/api/links",async(_,res)=>{
+ try {
+  const links=await db("link_campaigns",supabase.from("link_campaigns").select("*").order("created_at",{ascending:false}));
+  const ids=links.map(x=>x.id); let clicks=[];
+  if(ids.length) clicks=await db("link_clicks",supabase.from("link_clicks").select("campaign_id,visitor_hash").in("campaign_id",ids));
+  const result=links.map(x=>{const rows=clicks.filter(c=>c.campaign_id===x.id);return {...x,total_clicks:rows.length,unique_clicks:new Set(rows.map(c=>c.visitor_hash)).size};});
+  res.json(result);
+ } catch(e){fail(res,e);}
+});
+app.post("/api/links",async(req,res)=>{
+ try {
+  const title=String(req.body.title||"").trim(), destination=String(req.body.destination_url||"").trim();
+  if(!title||!destination) throw Error("Campaign name and destination URL are required.");
+  let u; try{u=new URL(destination)}catch{throw Error("Enter a valid destination URL.");}
+  if(!["http:","https:"].includes(u.protocol)) throw Error("Only http and https links are supported.");
+  const code=crypto.randomBytes(5).toString("base64url");
+  const row=await db("link_campaigns",supabase.from("link_campaigns").insert({title,destination_url:u.toString(),code}).select("*").single());
+  res.json({...row,tracking_url:`${req.protocol}://${req.get("host")}/r/${code}`,total_clicks:0,unique_clicks:0});
+ } catch(e){fail(res,e);}
+});
+app.delete("/api/links/:id",async(req,res)=>{
+ try{await db("link_campaigns",supabase.from("link_campaigns").delete().eq("id",req.params.id));res.json({ok:true});}catch(e){fail(res,e);}
+});
+app.post("/api/captions/generate",async(req,res)=>{
+ try {
+  const {topic,language="English",tone="Attractive",keywords=""}=req.body;
+  if(!String(topic||"").trim()) throw Error("Enter a topic or describe the post first.");
+  if(!process.env.OPENAI_API_KEY) throw Error("AI Caption Generator needs OPENAI_API_KEY. Add it in Render Environment Variables to enable AI generation.");
+  const prompt=`Write 3 ready-to-post Telegram captions in ${language}. Tone: ${tone}. Topic/context: ${topic}. Keywords: ${keywords}. Keep each caption distinct, concise, engaging, and truthful. Do not invent offers, guarantees, or facts. Include suitable emojis and a few relevant hashtags. Return only the 3 captions, separated by a line containing --- .`;
+  const response=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"Authorization":`Bearer ${process.env.OPENAI_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4o-mini",messages:[{role:"user",content:prompt}],temperature:0.8})});
+  const data=await response.json(); if(!response.ok) throw Error(data.error?.message||"AI caption request failed.");
+  res.json({captions:(data.choices?.[0]?.message?.content||"").split(/\n\s*---\s*\n/).map(x=>x.trim()).filter(Boolean)});
+ } catch(e){fail(res,e);}
+});
+
 app.get("/api/bootstrap",async(_,res)=>{
  try {
   const [channels,posts,templates]=await Promise.all([
