@@ -94,6 +94,8 @@ app.post("/api/posts/bulk",async(req,res)=>{
   }));
   if(!rows.length) throw Error("Add at least one post.");
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
+  const now=Date.now();
+  if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
   const data=await db("posts",supabase.from("posts").insert(rows).select("*"));
   res.json({inserted:data.length,posts:data});
  } catch(e){fail(res,e);}
@@ -102,6 +104,9 @@ app.post("/api/posts",async(req,res)=>{
  try {
   const p=req.body;
   if(!p.channel_id || !p.scheduled_at || (!p.message&&!p.media_url)) throw Error("Channel, schedule time and message or media are required.");
+  const scheduledMs=Date.parse(p.scheduled_at);
+  if(!Number.isFinite(scheduledMs)) throw Error("Invalid schedule date/time. Please select the date and time again.");
+  if((p.status||"scheduled")==="scheduled" && scheduledMs < Date.now()+10000) throw Error("The selected schedule time must be at least 10 seconds in the future. Please check your date, time and timezone.");
   const row=await db("posts",supabase.from("posts").insert({
    channel_id:p.channel_id,message:p.message||"",media_url:p.media_url||null,media_key:p.media_key||null,
    media_type:p.media_type||"none",scheduled_at:p.scheduled_at,status:p.status||"scheduled",
@@ -181,13 +186,23 @@ async function tick(){
      const form=new FormData();
      form.append("chat_id",ch.chat_id);
      if(p.message) form.append("caption",p.message);
-     const gif=p.media_type==="gif" || /\.gif(\?|$)/i.test(p.media_url);
      const mediaResponse=await fetch(p.media_url);
      if(!mediaResponse.ok) throw new Error("Could not download media from cloud storage.");
      const mediaBlob=await mediaResponse.blob();
      const mediaName=(p.media_url.split("/").pop()||"media").split("?")[0];
-     form.append(gif?"animation":"photo",mediaBlob,mediaName);
-     result=await telegram(ch,gif?"sendAnimation":"sendPhoto",form);
+     const mediaType=String(p.media_type||"").toLowerCase();
+     const isGif=mediaType==="gif" || /\.gif(\?|$)/i.test(p.media_url) || mediaResponse.headers.get("content-type")==="image/gif";
+     const isVideo=mediaType==="video" || mediaBlob.type.startsWith("video/") || /\.(mp4|mov|m4v)(\?|$)/i.test(p.media_url);
+     if(isVideo){
+      form.append("video",mediaBlob,mediaName.endsWith(".mp4")||mediaName.endsWith(".mov")||mediaName.endsWith(".m4v")?mediaName:`${mediaName}.mp4`);
+      result=await telegram(ch,"sendVideo",form);
+     } else if(isGif){
+      form.append("animation",mediaBlob,mediaName.endsWith(".gif")?mediaName:`${mediaName}.gif`);
+      result=await telegram(ch,"sendAnimation",form);
+     } else {
+      form.append("photo",mediaBlob,mediaName);
+      result=await telegram(ch,"sendPhoto",form);
+     }
     } else {
      result=await telegram(ch,"sendMessage",{chat_id:ch.chat_id,text:p.message});
     }
