@@ -91,7 +91,7 @@ app.post("/api/captions/generate",async(req,res)=>{
   if(!String(topic||"").trim()) throw Error("Enter a topic or describe the post first.");
   if(!process.env.GEMINI_API_KEY) throw Error("AI Caption Generator needs GEMINI_API_KEY. Add your Google AI Studio key in Render Environment Variables.");
   const prompt=`Write 3 ready-to-post Telegram captions in ${language}. Tone: ${tone}. Topic/context: ${topic}. Keywords: ${keywords}. Keep each caption distinct, concise, engaging, and truthful. Do not invent offers, guarantees, or facts. Include suitable emojis and a few relevant hashtags. Return only the 3 captions, separated by a line containing --- .`;
-  const model=process.env.GEMINI_MODEL||"gemini-2.5-flash";
+  const model=process.env.GEMINI_MODEL||"gemini-3.8-flash";
   const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json(); if(!response.ok) throw Error(data.error?.message||"Gemini caption request failed.");
   const generated=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n");
