@@ -287,6 +287,18 @@ async function tick(){
     const ch=await getChannel(p.channel_id);
     let result;
     if(p.media_url){
+     let mediaUrls=null;try{const parsed=JSON.parse(p.media_url);if(Array.isArray(parsed))mediaUrls=parsed;}catch(_){}
+     if(String(p.media_type||'')==='album' && mediaUrls){
+      if(mediaUrls.length<2 || mediaUrls.length>10) throw new Error('Telegram photo albums need 2 to 10 photos.');
+      const album=[];const form=new FormData();form.append('chat_id',ch.chat_id);
+      for(let i=0;i<mediaUrls.length;i++){
+       const u=mediaUrls[i];const rr=await fetch(u);if(!rr.ok)throw new Error('Could not download photo '+(i+1)+' from cloud storage.');
+       const blob=await rr.blob();if(!blob.type.startsWith('image/'))throw new Error('Album contains a non-image file.');
+       const name=(u.split('/').pop()||`photo-${i+1}.jpg`).split('?')[0];const attach=`photo${i}`;
+       form.append(attach,blob,name);const item={type:'photo',media:`attach://${attach}`};if(i===0&&p.message)item.caption=p.message;album.push(item);
+      }
+      form.append('media',JSON.stringify(album));result=await telegram(ch,'sendMediaGroup',form);
+     } else {
      const form=new FormData();
      form.append("chat_id",ch.chat_id);
      if(p.message) form.append("caption",p.message);
@@ -307,6 +319,7 @@ async function tick(){
       form.append("photo",mediaBlob,mediaName);
       result=await telegram(ch,"sendPhoto",form);
      }
+     }
     } else {
      result=await telegram(ch,"sendMessage",{chat_id:ch.chat_id,text:p.message});
     }
@@ -315,9 +328,9 @@ async function tick(){
      const next=new Date(p.scheduled_at);
      do { next.setUTCDate(next.getUTCDate()+(p.repeat_rule==="daily"?1:1)); }
      while(p.repeat_rule==="weekly" && p.repeat_days?.length && !p.repeat_days.includes(String(next.getUTCDay())));
-     await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:result.message_id,status:"scheduled",error:null}).eq("id",p.id);
+     await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:Array.isArray(result)?result[0]?.message_id:result.message_id,status:"scheduled",error:null}).eq("id",p.id);
     } else {
-     await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:result.message_id,error:null}).eq("id",p.id);
+     await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:Array.isArray(result)?result[0]?.message_id:result.message_id,error:null}).eq("id",p.id);
     }
    } catch(e) {
     await supabase.from("posts").update({status:"failed",error:e.message,updated_at:new Date().toISOString()}).eq("id",p.id);
