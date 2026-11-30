@@ -85,20 +85,73 @@ app.post("/api/links",async(req,res)=>{
 app.delete("/api/links/:id",async(req,res)=>{
  try{await db("link_campaigns",supabase.from("link_campaigns").delete().eq("id",req.params.id));res.json({ok:true});}catch(e){fail(res,e);}
 });
-app.post("/api/captions/generate",async(req,res)=>{
- try {
-  const {topic,language="English",tone="Attractive",keywords=""}=req.body;
-  if(!String(topic||"").trim()) throw Error("Enter a topic or describe the post first.");
-  if(!process.env.GEMINI_API_KEY) throw Error("AI Caption Generator needs GEMINI_API_KEY. Add your Google AI Studio key in Render Environment Variables.");
-  const prompt=`Write 3 ready-to-post Telegram captions in ${language}. Tone: ${tone}. Topic/context: ${topic}. Keywords: ${keywords}. Keep each caption distinct, concise, engaging, and truthful. Do not invent offers, guarantees, or facts. Include suitable emojis and a few relevant hashtags. Return only the 3 captions, separated by a line containing --- .`;
-  const model=process.env.GEMINI_MODEL||"gemini-3.8-flash";
-  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.8}})});
-  const data=await response.json(); if(!response.ok) throw Error(data.error?.message||"Gemini caption request failed.");
-  const generated=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n");
-  const captions=generated.split(/\n\s*---\s*\n/).map(x=>x.trim()).filter(Boolean);
-  if(!captions.length) throw Error("Gemini returned no captions. Please try again.");
-  res.json({captions});
- } catch(e){fail(res,e);}
+async function geminiCaptionRequest(model, prompt) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.8 }
+    })
+  });
+  let data = {};
+  try { data = await response.json(); } catch (_) {}
+  if (!response.ok) {
+    const error = new Error(data.error?.message || `Gemini request failed (${response.status}).`);
+    error.status = response.status;
+    error.googleStatus = data.error?.status || "";
+    throw error;
+  }
+  const generated = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("\n");
+  if (!generated.trim()) throw new Error("Gemini returned an empty response. Please try again.");
+  return generated;
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+app.post("/api/captions/generate", async (req, res) => {
+  const { topic, language = "English", tone = "Attractive", keywords = "" } = req.body;
+  if (!String(topic || "").trim()) return res.status(400).json({ error: "Enter a topic or describe the post first." });
+  if (!process.env.GEMINI_API_KEY) return res.status(400).json({ error: "AI Caption Generator needs GEMINI_API_KEY. Add your Google AI Studio key in Render Environment Variables." });
+
+  const prompt = `Write 3 ready-to-post Telegram captions in ${language}. Tone: ${tone}. Topic/context: ${topic}. Keywords: ${keywords}. Keep each caption distinct, concise, engaging, and truthful. Do not invent offers, guarantees, or facts. Include suitable emojis and a few relevant hashtags. Return only the 3 captions, separated by a line containing --- .`;
+  const primary = (process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  // Flash-Lite models are fallback choices for temporary overload or model-specific limits.
+  const models = [...new Set([primary, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
+  let lastError;
+
+  for (const model of models) {
+    // Retry a temporarily overloaded model twice with exponential backoff.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const generated = await geminiCaptionRequest(model, prompt);
+        const captions = generated.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean);
+        if (!captions.length) throw new Error("Gemini returned no captions. Please try again.");
+        return res.json({ captions, modelUsed: model });
+      } catch (error) {
+        lastError = error;
+        const status = Number(error.status || 0);
+        const message = String(error.message || "");
+        const isTemporary = [500, 502, 503, 504].includes(status) || /high demand|overloaded|temporarily unavailable|try again later/i.test(message);
+        const canFallback = isTemporary || status === 429 || status === 404 || status === 400;
+        if (isTemporary && attempt < 2) {
+          await wait(attempt === 0 ? 1800 : 3600);
+          continue;
+        }
+        if (canFallback) break;
+        const safeMessage = status === 403 || status === 401
+          ? "Gemini API key or project permission issue. Check the GEMINI_API_KEY in Render."
+          : message;
+        return res.status(status >= 400 && status < 600 ? status : 502).json({ error: safeMessage });
+      }
+    }
+  }
+
+  const finalMessage = lastError?.status === 429
+    ? "Gemini free-tier request limit is reached for the available models. Wait a little and try again; retries cannot bypass Google's quota limits."
+    : "Gemini models are temporarily busy or unavailable. The app tried automatic retries and backup models. Please wait a minute and try again.";
+  return res.status(lastError?.status === 429 ? 429 : 503).json({ error: finalMessage });
 });
 
 app.get("/api/bootstrap",async(_,res)=>{
