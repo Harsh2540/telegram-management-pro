@@ -4,7 +4,7 @@
 - Register and log in with an Indian 10-digit mobile number and password.
 - No OTP, SMS provider, or SMS fee. Mobile format is validated, but ownership is not verified.
 - Passwords use salted scrypt hashes; session tokens are random and stored hashed, expiring after 30 days.
-- Existing workspace data is claimed by the first account on registration.
+- Existing workspace data is claimed by the first account on registration after an owner-only setup key check.
 - Cleaner graphite/emerald styling, spacing, and mobile-friendly authentication.
 - Existing PWA assets and Telegram scheduling features are retained.
 
