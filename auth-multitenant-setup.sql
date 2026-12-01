@@ -1,0 +1,32 @@
+-- TeleManager Pro mobile-password authentication and tenant isolation.
+-- Run once in Supabase SQL Editor before deploying this branch.
+create extension if not exists pgcrypto;
+create table if not exists public.app_users (
+ id uuid primary key default gen_random_uuid(),
+ phone text not null unique check (phone ~ '^[6-9][0-9]{9}$'),
+ password_salt text not null,
+ password_hash text not null,
+ created_at timestamptz not null default now()
+);
+create table if not exists public.app_sessions (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references public.app_users(id) on delete cascade,
+ token_hash text not null unique,
+ expires_at timestamptz not null,
+ created_at timestamptz not null default now()
+);
+create index if not exists app_sessions_lookup_idx on public.app_sessions(token_hash,expires_at);
+alter table public.channels add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
+alter table public.posts add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
+alter table public.templates add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
+alter table public.media_assets add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
+alter table public.link_campaigns add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
+create index if not exists channels_owner_id_idx on public.channels(owner_id);
+create index if not exists posts_owner_id_idx on public.posts(owner_id,scheduled_at);
+create index if not exists templates_owner_id_idx on public.templates(owner_id);
+create index if not exists media_assets_owner_id_idx on public.media_assets(owner_id);
+create index if not exists link_campaigns_owner_id_idx on public.link_campaigns(owner_id);
+alter table public.app_users enable row level security;
+alter table public.app_sessions enable row level security;
+-- Keep SUPABASE_SERVICE_ROLE_KEY private in Render. First registered account claims
+-- existing unassigned records to preserve the original workspace.
