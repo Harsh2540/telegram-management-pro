@@ -109,7 +109,8 @@ async function getChannel(id, ownerId) {
 async function assertOwnedChannel(channelId, ownerId) {
   const {data,error}=await supabase.from("channels").select("id").eq("id",channelId).eq("owner_id",ownerId).single();
   if(error || !data) throw new Error("Selected channel is not available in your account.");
-}\nasync function uploadMedia(file, ownerId) {
+}
+async function uploadMedia(file, ownerId) {
   const ext=path.extname(file.originalname).toLowerCase() || (file.mimetype==="image/gif"?".gif":".jpg");
   const key=`${ownerId}/${Date.now()}-${crypto.randomBytes(5).toString("hex")}${ext}`;
   const {error}=await supabase.storage.from(BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});
@@ -277,6 +278,7 @@ app.post("/api/posts/bulk",async(req,res)=>{
 app.post("/api/posts",async(req,res)=>{
  try {
   const p=req.body;
+  if(p.channel_id) await assertOwnedChannel(p.channel_id,req.user.id);
   if(!p.channel_id || !p.scheduled_at || (!p.message&&!p.media_url)) throw Error("Channel, schedule time and message or media are required.");
   const scheduledMs=Date.parse(p.scheduled_at);
   if(!Number.isFinite(scheduledMs)) throw Error("Invalid schedule date/time. Please select the date and time again.");
