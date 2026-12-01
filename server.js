@@ -300,7 +300,7 @@ app.patch("/api/posts/:id",async(req,res)=>{
  } catch(e){fail(res,e);}
 });
 app.delete("/api/posts/:id",async(req,res)=>{
- try { await db("posts",supabase.from("posts").delete().eq("id",req.params.id)); res.json({ok:true}); } catch(e){fail(res,e);}
+ try { await db("posts",supabase.from("posts").delete().eq("id",req.params.id).eq("owner_id",req.user.id)); res.json({ok:true}); } catch(e){fail(res,e);}
 });
 app.post("/api/posts/:id/retry",async(req,res)=>{
  try {
