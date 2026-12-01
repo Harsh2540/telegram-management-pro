@@ -42,13 +42,8 @@ app.post("/api/auth/register", async (req,res) => {
     const h=await makePasswordHash(password);
     const {data:user,error}=await supabase.from("app_users").insert({phone,password_salt:h.salt,password_hash:h.hash}).select("id,phone,created_at").single();
     if(error) return res.status(error.code==="23505"?409:400).json({error:error.code==="23505"?"This mobile number is already registered. Please log in.":error.message});
-    const {count}=await supabase.from("app_users").select("id",{count:"exact",head:true});
-    if(count===1) {
-      for(const table of ["channels","posts","templates","media_assets","link_campaigns"]) {
-        const {error:e}=await supabase.from(table).update({owner_id:user.id}).is("owner_id",null);
-        if(e && !/does not exist|schema cache/i.test(e.message||"")) throw e;
-      }
-    }
+    const {error:claimError}=await supabase.rpc("claim_legacy_workspace",{p_user_id:user.id});
+    if(claimError) throw claimError;
     const token=await createSession(user.id);
     res.json({token,user});
   } catch(e){res.status(500).json({error:e.message||"Registration failed."});}

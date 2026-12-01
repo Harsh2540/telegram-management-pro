@@ -30,3 +30,39 @@ alter table public.app_users enable row level security;
 alter table public.app_sessions enable row level security;
 -- Keep SUPABASE_SERVICE_ROLE_KEY private in Render. First registered account claims
 -- existing unassigned records to preserve the original workspace.
+
+-- Atomically assign pre-existing workspace records to the first account that registers.
+create table if not exists public.legacy_workspace_claim (
+ id smallint primary key check (id = 1),
+ owner_id uuid not null references public.app_users(id) on delete cascade,
+ claimed_at timestamptz not null default now()
+);
+create or replace function public.claim_legacy_workspace(p_user_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_owner uuid;
+begin
+  insert into public.legacy_workspace_claim(id, owner_id)
+  values (1, p_user_id)
+  on conflict (id) do nothing;
+
+  select owner_id into v_owner
+  from public.legacy_workspace_claim
+  where id = 1;
+
+  if v_owner <> p_user_id then
+    return false;
+  end if;
+
+  update public.channels set owner_id = p_user_id where owner_id is null;
+  update public.posts set owner_id = p_user_id where owner_id is null;
+  update public.templates set owner_id = p_user_id where owner_id is null;
+  update public.media_assets set owner_id = p_user_id where owner_id is null;
+  update public.link_campaigns set owner_id = p_user_id where owner_id is null;
+  return true;
+end;
+$$;
