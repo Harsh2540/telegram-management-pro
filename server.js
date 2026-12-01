@@ -4,6 +4,8 @@ const multer = require("multer");
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
 const path = require("path");
+const { promisify } = require("util");
+const scrypt = promisify(crypto.scrypt);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -12,19 +14,79 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
   auth: { persistSession: false }
 });
 const BUCKET = process.env.SUPABASE_BUCKET || "telegram-media";
-const ADMIN_PIN = process.env.ADMIN_PIN || "";
+
 app.use(express.json({ limit: "5mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/", (_, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 // Public, lightweight endpoint for Render health checks and external keep-alive pings.
 app.get("/healthz", (_req, res) => res.status(200).type("text/plain").send("ok"));
 
-function auth(req,res,next) {
-  if (!ADMIN_PIN) return next();
-  const pin = req.headers["x-admin-pin"];
-  if (pin !== ADMIN_PIN) return res.status(401).json({error:"Admin PIN is incorrect."});
+
+// Lightweight per-process throttling for public password endpoints.
+const authAttempts = new Map();
+function authRateLimit(req,res,next) {
+  const key = `${req.ip}:${req.path}`;
+  const now = Date.now();
+  const state = authAttempts.get(key) || { count:0, resetAt:now+15*60*1000 };
+  if(now > state.resetAt) { state.count=0; state.resetAt=now+15*60*1000; }
+  state.count++;
+  authAttempts.set(key,state);
+  if(state.count > 12) return res.status(429).json({error:"Too many attempts. Please wait 15 minutes and try again."});
+  if(authAttempts.size > 5000) for(const [k,v] of authAttempts) if(now > v.resetAt) authAttempts.delete(k);
   next();
 }
+
+async function makePasswordHash(password, salt = crypto.randomBytes(16).toString("hex")) {
+  const hash = await scrypt(password, salt, 64);
+  return { salt, hash: hash.toString("hex") };
+}
+async function createSession(userId) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const token_hash = crypto.createHash("sha256").update(token).digest("hex");
+  const expires_at = new Date(Date.now() + 30*86400000).toISOString();
+  const { error } = await supabase.from("app_sessions").insert({ user_id:userId, token_hash, expires_at });
+  if (error) throw error;
+  return token;
+}
+app.post("/api/auth/register", authRateLimit, async (req,res) => {
+  try {
+    const phone=String(req.body.phone||"").replace(/\D/g,"");
+    const password=String(req.body.password||"");
+    if(!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({error:"Enter a valid 10-digit Indian mobile number."});
+    if(password.length<8 || password.length>128) return res.status(400).json({error:"Password must be between 8 and 128 characters."});
+    const {data:claim}=await supabase.from("legacy_workspace_claim").select("id").eq("id",1).maybeSingle();
+    if(!claim) {
+      const setupKey=String(req.body.setup_key||"");
+      if(!process.env.OWNER_SETUP_KEY || setupKey!==process.env.OWNER_SETUP_KEY)
+        return res.status(403).json({error:"Initial account setup key is required. Ask the app owner for the key."});
+    }
+    const h=await makePasswordHash(password);
+    const {data:user,error}=await supabase.from("app_users").insert({phone,password_salt:h.salt,password_hash:h.hash}).select("id,phone,created_at").single();
+    if(error) return res.status(error.code==="23505"?409:400).json({error:error.code==="23505"?"This mobile number is already registered. Please log in.":error.message});
+    const {error:claimError}=await supabase.rpc("claim_legacy_workspace",{p_user_id:user.id});
+    if(claimError) throw claimError;
+    const token=await createSession(user.id);
+    res.json({token,user});
+  } catch(e){res.status(500).json({error:e.message||"Registration failed."});}
+});
+app.post("/api/auth/login", authRateLimit, async (req,res) => {
+  try {
+    const phone=String(req.body.phone||"").replace(/\D/g,""), password=String(req.body.password||"");
+    if(!/^[6-9]\d{9}$/.test(phone)||!password||password.length>128) return res.status(400).json({error:"Enter your 10-digit mobile number and a valid password."});
+    const {data:user,error}=await supabase.from("app_users").select("*").eq("phone",phone).single();
+    if(error||!user) return res.status(401).json({error:"Mobile number or password is incorrect."});
+    const h=await makePasswordHash(password,user.password_salt);
+    if(!crypto.timingSafeEqual(Buffer.from(h.hash,"hex"),Buffer.from(user.password_hash,"hex"))) return res.status(401).json({error:"Mobile number or password is incorrect."});
+    const token=await createSession(user.id);
+    res.json({token,user:{id:user.id,phone:user.phone,created_at:user.created_at}});
+  } catch(e){res.status(500).json({error:e.message||"Login failed."});}
+});
+app.post("/api/auth/logout", async (req,res) => {
+  const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
+  if(token) await supabase.from("app_sessions").delete().eq("token_hash",crypto.createHash("sha256").update(token).digest("hex"));
+  res.json({ok:true});
+});
+
 // Public tracking redirect: visitors are redirected to the destination after a click is logged.
 app.get("/r/:code", async (req,res)=>{
  try {
@@ -36,7 +98,17 @@ app.get("/r/:code", async (req,res)=>{
   return res.redirect(302,link.destination_url);
  } catch(e){ return res.status(404).send("Tracking link not found or inactive."); }
 });
-app.use("/api", auth);
+app.use("/api", async (req,res,next) => {
+  if(req.path.startsWith("/auth/")) return next();
+  try {
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
+    if(!token) return res.status(401).json({error:"Please log in to continue."});
+    const hash=crypto.createHash("sha256").update(token).digest("hex");
+    const {data:session,error}=await supabase.from("app_sessions").select("user_id").eq("token_hash",hash).gt("expires_at",new Date().toISOString()).single();
+    if(error||!session) return res.status(401).json({error:"Your session expired. Please log in again."});
+    req.user={id:session.user_id}; next();
+  } catch(e){res.status(500).json({error:"Authentication check failed."});}
+});
 const upload = multer({storage:multer.memoryStorage(), limits:{fileSize:50*1024*1024}});
 const fail = (res,error) => res.status(400).json({error:error.message || String(error)});
 async function db(table, query) {
@@ -52,22 +124,26 @@ async function telegram(channel, method, body) {
   if(!j.ok) throw new Error(j.description || "Telegram API error");
   return j.result;
 }
-async function getChannel(id) {
-  return db("channels",supabase.from("channels").select("*").eq("id",id).single());
+async function getChannel(id, ownerId) {
+  return db("channels",supabase.from("channels").select("*").eq("id",id).eq("owner_id",ownerId).single());
 }
-async function uploadMedia(file) {
+async function assertOwnedChannel(channelId, ownerId) {
+  const {data,error}=await supabase.from("channels").select("id").eq("id",channelId).eq("owner_id",ownerId).single();
+  if(error || !data) throw new Error("Selected channel is not available in your account.");
+}
+async function uploadMedia(file, ownerId) {
   const ext=path.extname(file.originalname).toLowerCase() || (file.mimetype==="image/gif"?".gif":".jpg");
-  const key=`${Date.now()}-${crypto.randomBytes(5).toString("hex")}${ext}`;
+  const key=`${ownerId}/${Date.now()}-${crypto.randomBytes(5).toString("hex")}${ext}`;
   const {error}=await supabase.storage.from(BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});
   if(error) throw error;
   const {data}=supabase.storage.from(BUCKET).getPublicUrl(key);
-  const asset=await db("media_assets",supabase.from("media_assets").insert({name:file.originalname,mime:file.mimetype,size_bytes:file.size,storage_key:key,url:data.publicUrl}).select("id").single());
+  const asset=await db("media_assets",supabase.from("media_assets").insert({name:file.originalname,mime:file.mimetype,size_bytes:file.size,storage_key:key,url:data.publicUrl,owner_id:ownerId}).select("id").single());
   return {id:asset.id,url:data.publicUrl,key,storage_key:key,mime:file.mimetype,name:file.originalname,size_bytes:file.size};
 }
 app.get("/api/health",(_,res)=>res.json({ok:true,storage:"supabase"}));
-app.get("/api/links",async(_,res)=>{
+app.get("/api/links",async(req,res)=>{
  try {
-  const links=await db("link_campaigns",supabase.from("link_campaigns").select("*").order("created_at",{ascending:false}));
+  const links=await db("link_campaigns",supabase.from("link_campaigns").select("*").eq("owner_id",req.user.id).order("created_at",{ascending:false}));
   const ids=links.map(x=>x.id); let clicks=[];
   if(ids.length) clicks=await db("link_clicks",supabase.from("link_clicks").select("campaign_id,visitor_hash").in("campaign_id",ids));
   const result=links.map(x=>{const rows=clicks.filter(c=>c.campaign_id===x.id);return {...x,total_clicks:rows.length,unique_clicks:new Set(rows.map(c=>c.visitor_hash)).size};});
@@ -81,12 +157,12 @@ app.post("/api/links",async(req,res)=>{
   let u; try{u=new URL(destination)}catch{throw Error("Enter a valid destination URL.");}
   if(!["http:","https:"].includes(u.protocol)) throw Error("Only http and https links are supported.");
   const code=crypto.randomBytes(5).toString("base64url");
-  const row=await db("link_campaigns",supabase.from("link_campaigns").insert({title,destination_url:u.toString(),code}).select("*").single());
+  const row=await db("link_campaigns",supabase.from("link_campaigns").insert({title,destination_url:u.toString(),code,owner_id:req.user.id}).select("*").single());
   res.json({...row,tracking_url:`${req.protocol}://${req.get("host")}/r/${code}`,total_clicks:0,unique_clicks:0});
  } catch(e){fail(res,e);}
 });
 app.delete("/api/links/:id",async(req,res)=>{
- try{await db("link_campaigns",supabase.from("link_campaigns").delete().eq("id",req.params.id));res.json({ok:true});}catch(e){fail(res,e);}
+ try{await db("link_campaigns",supabase.from("link_campaigns").delete().eq("id",req.params.id).eq("owner_id",req.user.id));res.json({ok:true});}catch(e){fail(res,e);}
 });
 async function geminiCaptionRequest(model, prompt) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
@@ -157,12 +233,12 @@ app.post("/api/captions/generate", async (req, res) => {
   return res.status(lastError?.status === 429 ? 429 : 503).json({ error: finalMessage });
 });
 
-app.get("/api/bootstrap",async(_,res)=>{
+app.get("/api/bootstrap",async(req,res)=>{
  try {
   const [channels,posts,templates]=await Promise.all([
-   db("channels",supabase.from("channels").select("id,name,chat_id,created_at").order("created_at",{ascending:true})),
-   db("posts",supabase.from("posts").select("*").order("scheduled_at",{ascending:true}).limit(500)),
-   db("templates",supabase.from("templates").select("*").order("created_at",{ascending:false}))
+   db("channels",supabase.from("channels").select("id,name,chat_id,created_at").eq("owner_id",req.user.id).order("created_at",{ascending:true})),
+   db("posts",supabase.from("posts").select("*").eq("owner_id",req.user.id).order("scheduled_at",{ascending:true}).limit(500)),
+   db("templates",supabase.from("templates").select("*").eq("owner_id",req.user.id).order("created_at",{ascending:false}))
   ]);
   res.json({channels,posts,templates});
  } catch(e){fail(res,e);}
@@ -171,15 +247,15 @@ app.post("/api/channels",async(req,res)=>{
  try {
   const {name,chat_id,bot_token}=req.body;
   if(!name||!chat_id||!bot_token) throw Error("Channel name, Channel ID and Bot Token are required.");
-  const ch=await db("channels",supabase.from("channels").insert({name,chat_id,bot_token}).select("id,name,chat_id,created_at").single());
+  const ch=await db("channels",supabase.from("channels").insert({name,chat_id,bot_token,owner_id:req.user.id}).select("id,name,chat_id,created_at").single());
   // Validate credentials and channel access before returning success.
   const check=await fetch(`https://api.telegram.org/bot${bot_token}/getMe`).then(r=>r.json());
-  if(!check.ok) { await supabase.from("channels").delete().eq("id",ch.id); throw Error("Telegram Bot Token is invalid."); }
+  if(!check.ok) { await supabase.from("channels").delete().eq("id",ch.id).eq("owner_id",req.user.id); throw Error("Telegram Bot Token is invalid."); }
   res.json(ch);
  } catch(e){fail(res,e);}
 });
 app.delete("/api/channels/:id",async(req,res)=>{
- try { await db("channels",supabase.from("channels").delete().eq("id",req.params.id)); res.json({ok:true}); } catch(e){fail(res,e);}
+ try { await db("channels",supabase.from("channels").delete().eq("id",req.params.id).eq("owner_id",req.user.id)); res.json({ok:true}); } catch(e){fail(res,e);}
 });
 app.post("/api/upload",upload.single("media"),async(req,res)=>{
  try {
@@ -187,31 +263,32 @@ app.post("/api/upload",upload.single("media"),async(req,res)=>{
   const isImage = req.file.mimetype.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(req.file.originalname);
   const isVideo = req.file.mimetype.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(req.file.originalname);
   if(!isImage && !isVideo) throw Error("Upload a photo, GIF or video (MP4 recommended).");
-  res.json(await uploadMedia(req.file));
+  res.json(await uploadMedia(req.file,req.user.id));
  } catch(e){fail(res,e);}
 });
-app.get("/api/media",async(_,res)=>{
- try{const rows=await db("media_assets",supabase.from("media_assets").select("id,name,mime,size_bytes,url,storage_key,created_at").order("created_at",{ascending:false}).limit(500));res.json(rows);}
+app.get("/api/media",async(req,res)=>{
+ try{const rows=await db("media_assets",supabase.from("media_assets").select("id,name,mime,size_bytes,url,storage_key,created_at").eq("owner_id",req.user.id).order("created_at",{ascending:false}).limit(500));res.json(rows);}
  catch(e){fail(res,e);}
 });
 app.post("/api/media/upload",upload.array("media",20),async(req,res)=>{
- try{if(!req.files?.length)throw Error("Choose at least one photo, GIF or video.");const out=[];for(const file of req.files){const image=file.mimetype.startsWith("image/")||/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.originalname);const video=file.mimetype.startsWith("video/")||/\.(mp4|mov|m4v)$/i.test(file.originalname);if(!image&&!video)throw Error(`Unsupported media: ${file.originalname}`);out.push(await uploadMedia(file));}res.json(out);}
+ try{if(!req.files?.length)throw Error("Choose at least one photo, GIF or video.");const out=[];for(const file of req.files){const image=file.mimetype.startsWith("image/")||/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.originalname);const video=file.mimetype.startsWith("video/")||/\.(mp4|mov|m4v)$/i.test(file.originalname);if(!image&&!video)throw Error(`Unsupported media: ${file.originalname}`);out.push(await uploadMedia(file,req.user.id));}res.json(out);}
  catch(e){fail(res,e);}
 });
 app.delete("/api/media/:id",async(req,res)=>{
- try{const asset=await db("media_assets",supabase.from("media_assets").select("id,storage_key").eq("id",req.params.id).single());const {error:storageError}=await supabase.storage.from(BUCKET).remove([asset.storage_key]);if(storageError)throw storageError;await db("media_assets",supabase.from("media_assets").delete().eq("id",asset.id));res.json({ok:true});}
+ try{const asset=await db("media_assets",supabase.from("media_assets").select("id,storage_key").eq("id",req.params.id).eq("owner_id",req.user.id).single());const {error:storageError}=await supabase.storage.from(BUCKET).remove([asset.storage_key]);if(storageError)throw storageError;await db("media_assets",supabase.from("media_assets").delete().eq("id",asset.id).eq("owner_id",req.user.id));res.json({ok:true});}
  catch(e){fail(res,e);}
 });
 app.post("/api/posts/bulk",async(req,res)=>{
  try {
   const rows=(req.body.posts||[]).map(p=>({
-   channel_id:p.channel_id, message:p.message||"", media_url:p.media_url||null,
+   owner_id:req.user.id, channel_id:p.channel_id, message:p.message||"", media_url:p.media_url||null,
    media_key:p.media_key||null, media_type:p.media_type||"none",
    scheduled_at:p.scheduled_at, status:p.status||"scheduled",
    repeat_rule:p.repeat_rule||"none", repeat_days:p.repeat_days||[],
    template_id:p.template_id||null
   }));
   if(!rows.length) throw Error("Add at least one post.");
+  await Promise.all(rows.map(p=>assertOwnedChannel(p.channel_id,req.user.id)));
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
   const now=Date.now();
   if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
@@ -222,12 +299,13 @@ app.post("/api/posts/bulk",async(req,res)=>{
 app.post("/api/posts",async(req,res)=>{
  try {
   const p=req.body;
+  if(p.channel_id) await assertOwnedChannel(p.channel_id,req.user.id);
   if(!p.channel_id || !p.scheduled_at || (!p.message&&!p.media_url)) throw Error("Channel, schedule time and message or media are required.");
   const scheduledMs=Date.parse(p.scheduled_at);
   if(!Number.isFinite(scheduledMs)) throw Error("Invalid schedule date/time. Please select the date and time again.");
   if((p.status||"scheduled")==="scheduled" && scheduledMs < Date.now()+10000) throw Error("The selected schedule time must be at least 10 seconds in the future. Please check your date, time and timezone.");
   const row=await db("posts",supabase.from("posts").insert({
-   channel_id:p.channel_id,message:p.message||"",media_url:p.media_url||null,media_key:p.media_key||null,
+   owner_id:req.user.id,channel_id:p.channel_id,message:p.message||"",media_url:p.media_url||null,media_key:p.media_key||null,
    media_type:p.media_type||"none",scheduled_at:p.scheduled_at,status:p.status||"scheduled",
    repeat_rule:p.repeat_rule||"none",repeat_days:p.repeat_days||[]
   }).select("*").single());
@@ -238,41 +316,42 @@ app.patch("/api/posts/:id",async(req,res)=>{
  try {
   const allowed=["channel_id","message","media_url","media_key","media_type","scheduled_at","status","repeat_rule","repeat_days"];
   const patch={updated_at:new Date().toISOString()};
+  if(req.body.channel_id) await assertOwnedChannel(req.body.channel_id,req.user.id);
   for(const k of allowed) if(req.body[k]!==undefined) patch[k]=req.body[k];
-  const row=await db("posts",supabase.from("posts").update(patch).eq("id",req.params.id).select("*").single());
+  const row=await db("posts",supabase.from("posts").update(patch).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
 app.delete("/api/posts/:id",async(req,res)=>{
- try { await db("posts",supabase.from("posts").delete().eq("id",req.params.id)); res.json({ok:true}); } catch(e){fail(res,e);}
+ try { await db("posts",supabase.from("posts").delete().eq("id",req.params.id).eq("owner_id",req.user.id)); res.json({ok:true}); } catch(e){fail(res,e);}
 });
 app.post("/api/posts/:id/retry",async(req,res)=>{
  try {
-  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).select("*").single());
+  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
 app.post("/api/control/pause",async(req,res)=>{
- try { await db("settings",supabase.from("settings").upsert({key:"paused",value:req.body.paused?"true":"false"})); res.json({ok:true,paused:!!req.body.paused}); } catch(e){fail(res,e);}
+ try { await db("settings",supabase.from("settings").upsert({key:"paused:"+req.user.id,value:req.body.paused?"true":"false"})); res.json({ok:true,paused:!!req.body.paused}); } catch(e){fail(res,e);}
 });
 app.post("/api/templates",async(req,res)=>{
  try {
   const {name,message,media_url,media_key,media_type}=req.body;
   if(!name) throw Error("Template name is required.");
-  const row=await db("templates",supabase.from("templates").insert({name,message:message||"",media_url:media_url||null,media_key:media_key||null,media_type:media_type||"none"}).select("*").single());
+  const row=await db("templates",supabase.from("templates").insert({name,message:message||"",media_url:media_url||null,media_key:media_key||null,media_type:media_type||"none",owner_id:req.user.id}).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
 app.delete("/api/templates/:id",async(req,res)=>{
- try { await db("templates",supabase.from("templates").delete().eq("id",req.params.id)); res.json({ok:true}); } catch(e){fail(res,e);}
+ try { await db("templates",supabase.from("templates").delete().eq("id",req.params.id).eq("owner_id",req.user.id)); res.json({ok:true}); } catch(e){fail(res,e);}
 });
-app.get("/api/backup",async(_,res)=>{
+app.get("/api/backup",async(req,res)=>{
  try {
   const [channels,posts,templates,settings]=await Promise.all([
-   db("channels",supabase.from("channels").select("id,name,chat_id,created_at")), 
-   db("posts",supabase.from("posts").select("*")),
-   db("templates",supabase.from("templates").select("*")),
-   db("settings",supabase.from("settings").select("*"))
+   db("channels",supabase.from("channels").select("id,name,chat_id,created_at").eq("owner_id",req.user.id)), 
+   db("posts",supabase.from("posts").select("*").eq("owner_id",req.user.id)),
+   db("templates",supabase.from("templates").select("*").eq("owner_id",req.user.id)),
+   db("settings",supabase.from("settings").select("*").like("key","paused:"+req.user.id))
   ]);
   res.setHeader("Content-Disposition",`attachment; filename="telegram-backup-${new Date().toISOString().slice(0,10)}.json"`);
   res.json({version:1,created_at:new Date().toISOString(),channels,posts,templates,settings});
@@ -282,9 +361,23 @@ app.post("/api/backup/restore",async(req,res)=>{
  try {
   const b=req.body;
   if(!b || !Array.isArray(b.posts) || !Array.isArray(b.templates)) throw Error("Invalid backup file.");
-  // Restore posts/templates only; bot tokens are deliberately never exported.
-  if(b.posts.length) await db("posts",supabase.from("posts").upsert(b.posts.map(({id,...p})=>({...p}))));
-  if(b.templates.length) await db("templates",supabase.from("templates").upsert(b.templates.map(({id,...p})=>({...p}))));
+  if(b.posts.length>5000 || b.templates.length>1000) throw Error("Backup contains too many records.");
+  // Restore only whitelisted fields and reject posts linked to another account's channel.
+  const postRows=b.posts.map(p=>({
+   owner_id:req.user.id,channel_id:p.channel_id,message:String(p.message||""),media_url:p.media_url||null,
+   media_key:p.media_key||null,media_type:p.media_type||"none",scheduled_at:p.scheduled_at,
+   status:["draft","scheduled","sent","failed"].includes(p.status)?p.status:"draft",
+   repeat_rule:["none","daily","weekly"].includes(p.repeat_rule)?p.repeat_rule:"none",
+   repeat_days:Array.isArray(p.repeat_days)?p.repeat_days:[],template_id:null
+  }));
+  await Promise.all(postRows.map(p=>{
+   if(!p.channel_id) throw Error("Backup post is missing its channel.");
+   return assertOwnedChannel(p.channel_id,req.user.id);
+  }));
+  const templateRows=b.templates.map(t=>({owner_id:req.user.id,name:String(t.name||"").slice(0,200),message:String(t.message||""),media_url:t.media_url||null,media_key:t.media_key||null,media_type:t.media_type||"none"}));
+  if(templateRows.some(t=>!t.name)) throw Error("Backup contains a template without a name.");
+  if(postRows.length) await db("posts",supabase.from("posts").insert(postRows));
+  if(templateRows.length) await db("templates",supabase.from("templates").insert(templateRows));
   res.json({ok:true});
  } catch(e){fail(res,e);}
 });
@@ -305,14 +398,13 @@ async function tick(){
    .eq("status","processing").lt("processing_started_at",staleBefore);
   if(recoverError) throw recoverError;
 
-  const paused=await db("settings",supabase.from("settings").select("value").eq("key","paused").maybeSingle());
-  if(paused?.value==="true") return;
-
   // claim_due_posts() is an atomic Postgres function installed by the SQL migration.
   const due=await db("posts",supabase.rpc("claim_due_posts",{p_now:now.toISOString(),p_limit:10}));
   for(const p of due){
    try {
-    const ch=await getChannel(p.channel_id);
+    const paused=await db("settings",supabase.from("settings").select("value").eq("key","paused:"+p.owner_id).maybeSingle());
+    if(paused?.value==="true"){await supabase.from("posts").update({status:"scheduled",processing_started_at:null}).eq("id",p.id);continue;}
+    const ch=await getChannel(p.channel_id,p.owner_id);
     let result;
     if(p.media_url){
      let mediaUrls=null;try{const parsed=JSON.parse(p.media_url);if(Array.isArray(parsed))mediaUrls=parsed;}catch(_){}

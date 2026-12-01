@@ -1,0 +1,27 @@
+name: Validate app
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - feature/mobile-password-auth-clean-ui
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Check backend JavaScript syntax
+        run: node --check server.js
+      - name: Check frontend JavaScript syntax
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          html = Path("public/index.html").read_text()
+          scripts = [part.split("</script>", 1)[0] for part in html.split("<script>")[1:]]
+          Path("/tmp/frontend-check.js").write_text("\n".join(scripts))
+          PY
+          node --check /tmp/frontend-check.js
