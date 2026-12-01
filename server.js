@@ -35,9 +35,9 @@ async function createSession(userId) {
 }
 app.post("/api/auth/register", async (req,res) => {
   try {
-    const phone=String(req.body.phone||"").replace(/\\D/g,"");
+    const phone=String(req.body.phone||"").replace(/\D/g,"");
     const password=String(req.body.password||"");
-    if(!/^[6-9]\\d{9}$/.test(phone)) return res.status(400).json({error:"Enter a valid 10-digit Indian mobile number."});
+    if(!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({error:"Enter a valid 10-digit Indian mobile number."});
     if(password.length<8) return res.status(400).json({error:"Password must be at least 8 characters."});
     const h=await makePasswordHash(password);
     const {data:user,error}=await supabase.from("app_users").insert({phone,password_salt:h.salt,password_hash:h.hash}).select("id,phone,created_at").single();
@@ -50,8 +50,8 @@ app.post("/api/auth/register", async (req,res) => {
 });
 app.post("/api/auth/login", async (req,res) => {
   try {
-    const phone=String(req.body.phone||"").replace(/\\D/g,""), password=String(req.body.password||"");
-    if(!/^[6-9]\\d{9}$/.test(phone)||!password) return res.status(400).json({error:"Enter your 10-digit mobile number and password."});
+    const phone=String(req.body.phone||"").replace(/\D/g,""), password=String(req.body.password||"");
+    if(!/^[6-9]\d{9}$/.test(phone)||!password) return res.status(400).json({error:"Enter your 10-digit mobile number and password."});
     const {data:user,error}=await supabase.from("app_users").select("*").eq("phone",phone).single();
     if(error||!user) return res.status(401).json({error:"Mobile number or password is incorrect."});
     const h=await makePasswordHash(password,user.password_salt);
@@ -61,7 +61,7 @@ app.post("/api/auth/login", async (req,res) => {
   } catch(e){res.status(500).json({error:e.message||"Login failed."});}
 });
 app.post("/api/auth/logout", async (req,res) => {
-  const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+  const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
   if(token) await supabase.from("app_sessions").delete().eq("token_hash",crypto.createHash("sha256").update(token).digest("hex"));
   res.json({ok:true});
 });
@@ -80,7 +80,7 @@ app.get("/r/:code", async (req,res)=>{
 app.use("/api", async (req,res,next) => {
   if(req.path.startsWith("/auth/")) return next();
   try {
-    const token=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+    const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     if(!token) return res.status(401).json({error:"Please log in to continue."});
     const hash=crypto.createHash("sha256").update(token).digest("hex");
     const {data:session,error}=await supabase.from("app_sessions").select("user_id").eq("token_hash",hash).gt("expires_at",new Date().toISOString()).single();
@@ -103,8 +103,8 @@ async function telegram(channel, method, body) {
   if(!j.ok) throw new Error(j.description || "Telegram API error");
   return j.result;
 }
-async function getChannel(id) {
-  return db("channels",supabase.from("channels").select("*").eq("id",id).single());
+async function getChannel(id, ownerId) {
+  return db("channels",supabase.from("channels").select("*").eq("id",id).eq("owner_id",ownerId).single());
 }
 async function uploadMedia(file, ownerId) {
   const ext=path.extname(file.originalname).toLowerCase() || (file.mimetype==="image/gif"?".gif":".jpg");
