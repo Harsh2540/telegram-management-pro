@@ -1,17 +1,18 @@
-# TeleManager Pro — Mobile login and clean UI
+# Telegram Management Pro — Clipboard Paste Update
 
-## Features
-- Register and log in with an Indian 10-digit mobile number and password.
-- No OTP, SMS provider, or SMS fee. Mobile format is validated, but ownership is not verified.
-- Passwords use salted scrypt hashes; session tokens are random and stored hashed, expiring after 30 days.
-- Existing workspace data is claimed by the first account on registration.
-- Cleaner graphite/emerald styling, spacing, and mobile-friendly authentication.
-- Existing PWA assets and Telegram scheduling features are retained.
+This update adds direct clipboard image/video paste to the Create Post composer for Telegram Web workflows.
 
-## Before deployment
-1. Run `auth-multitenant-setup.sql` in Supabase SQL Editor.
-2. Deploy this branch to Render.
-3. Register the existing owner's mobile number first. The first account claims the unassigned existing data.
-4. Other accounts will have separate owner-scoped records.
+## Use
+1. Open Telegram Web and copy an image.
+2. Open Telegram Management Pro → Create Post.
+3. Select Photo or GIF (or paste while the composer is open; the media type is detected automatically).
+4. Click the paste area or Message / Caption field and press Ctrl+V.
+5. Confirm the preview, add a caption, choose date/time, and schedule.
 
-Password recovery by mobile is not included because it requires SMS/OTP. Keep the password safe.
+You can also drag an image/video into the paste area or use the normal file picker. Media is uploaded to the existing Supabase Storage bucket through the existing `/api/upload` route.
+
+## Clipboard limitations
+Browsers only expose media data that the source application actually places on the clipboard. If Telegram Web copies only an image URL/HTML preview instead of image bytes, direct paste cannot retrieve the original file; save/download it from Telegram Web and use the file picker. Animated GIFs remain animated only when the clipboard supplies the original `image/gif` file. Some browsers/apps place a PNG preview on the clipboard, which will paste as a still image.
+
+## Deploy
+Replace the repository files with this ZIP's contents, preserving `public/index.html` inside the `public` folder. Do not upload the ZIP itself. No Supabase SQL changes or new environment variables are required. Render should redeploy after the GitHub commit.
