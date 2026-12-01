@@ -304,7 +304,7 @@ app.delete("/api/posts/:id",async(req,res)=>{
 });
 app.post("/api/posts/:id/retry",async(req,res)=>{
  try {
-  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).select("*").single());
+  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
@@ -361,13 +361,12 @@ async function tick(){
    .eq("status","processing").lt("processing_started_at",staleBefore);
   if(recoverError) throw recoverError;
 
-  const paused=await db("settings",supabase.from("settings").select("value").eq("key","paused").maybeSingle());
-  if(paused?.value==="true") return;
-
   // claim_due_posts() is an atomic Postgres function installed by the SQL migration.
   const due=await db("posts",supabase.rpc("claim_due_posts",{p_now:now.toISOString(),p_limit:10}));
   for(const p of due){
    try {
+    const paused=await db("settings",supabase.from("settings").select("value").eq("key","paused:"+p.owner_id).maybeSingle());
+    if(paused?.value==="true"){await supabase.from("posts").update({status:"scheduled",processing_started_at:null}).eq("id",p.id);continue;}
     const ch=await getChannel(p.channel_id,p.owner_id);
     let result;
     if(p.media_url){
