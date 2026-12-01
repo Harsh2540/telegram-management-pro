@@ -105,6 +105,31 @@ button{background:#167a55;box-shadow:none;border-radius:14px;min-height:44px}but
 }
 
 
+</style><style>
+.auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 15% 12%,rgba(26,183,125,.18),transparent 34%),linear-gradient(145deg,#0b1110,#15201b 60%,#090e0c);overflow:auto;color:#edf8f2}
+.auth-card{width:min(100%,440px);padding:30px;border:1px solid #2b4438;border-radius:24px;background:#111c17;box-shadow:0 24px 80px #0008}
+.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}.auth-brand b{display:block;font-size:19px}.auth-brand small{display:block;color:#90a99b;font-size:10px;letter-spacing:1.5px;margin-top:4px}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:5px;background:#0b1510;border-radius:13px;margin-bottom:24px}.auth-tabs button{background:transparent;color:#9bb3a7;border:0}.auth-tabs button.active{background:#1d3a2d;color:#72e0ae}
+.auth-card h2{font-size:25px;margin:0 0 8px}.auth-card .muted{color:#9db5a8;margin:0 0 20px}.auth-card label{display:block;color:#c8dbd0;font-size:13px;margin-bottom:7px}.auth-card input{width:100%;padding:12px 14px;border-radius:11px;background:#09130e;border:1px solid #2b4337;color:white}.auth-card input:focus{outline:2px solid #20b981}.auth-card .field{margin-bottom:15px}.auth-submit{width:100%;min-height:46px;margin-top:5px;background:linear-gradient(135deg,#20b981,#0d825b);border:0;color:white;font-weight:700;border-radius:12px}.auth-foot{text-align:center;color:#81998c;font-size:12px;margin:18px 0 0}
+.app{gap:22px}.content{padding:25px;gap:22px}.panel,.post,.stat,.media-card{border-radius:17px}.panel{padding:21px;margin-bottom:18px}.stats,.quick,.row{gap:16px}.post{padding:15px;margin:9px 0}.toolbar{gap:10px;flex-wrap:wrap}
+@media(max-width:760px){.content{padding:15px 12px 94px}.panel{padding:16px;margin-bottom:14px}.stats,.quick,.row{gap:11px}.post{padding:12px}.auth-card{padding:23px 19px}}
+
+/* Interaction polish: visible press, focus and loading feedback */
+button,.mobile-nav button,.nav button{-webkit-tap-highlight-color:transparent;transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease,filter .16s ease}
+button:hover{filter:brightness(1.06)}
+button:active,.nav button:active,.mobile-nav button:active{transform:scale(.97);filter:brightness(.88);background:#0f6044!important;color:#fff!important;box-shadow:inset 0 2px 5px #071d14a8!important}
+button:focus-visible,.nav button:focus-visible,.mobile-nav button:focus-visible{outline:2px solid #69d6a5;outline-offset:2px}
+button:disabled{opacity:.68;cursor:wait;transform:none;filter:none}
+button.is-loading{position:relative;pointer-events:none;padding-left:38px}
+button.is-loading:before{content:"";position:absolute;left:14px;top:50%;width:14px;height:14px;margin-top:-8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:tmspin .65s linear infinite}
+@keyframes tmspin{to{transform:rotate(360deg)}}
+.tabs button.active{background:#176f50!important;color:#fff!important;border-color:#23966a!important;box-shadow:0 3px 10px #167a5530}
+.nav button.active{background:#244436!important;color:#eafff2!important}
+.mobile-nav button.active{background:#1b4935!important;color:#9af0c2!important}
+.mobile-nav button.active small{color:#b8f5d3!important}
+.auth-tabs button:active{background:#176f50!important;color:#fff!important}
+.auth-submit:active{background:#0b6748!important;box-shadow:inset 0 3px 8px #063b2b!important}
+@media(max-width:900px){.view{scroll-margin-top:8px}.compose-hero{margin-top:0}.topright button{min-height:42px}.mobile-nav button{min-height:54px}}
 /* Compact mobile pass: reduce oversized typography, padding and wasted vertical space */
 @media(max-width:900px){
   html{font-size:14px}
@@ -164,31 +189,7 @@ button{background:#167a55;box-shadow:none;border-radius:14px;min-height:44px}but
   .welcome>button{min-height:42px}
 }
 
-</style><style>
-.auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 15% 12%,rgba(26,183,125,.18),transparent 34%),linear-gradient(145deg,#0b1110,#15201b 60%,#090e0c);overflow:auto;color:#edf8f2}
-.auth-card{width:min(100%,440px);padding:30px;border:1px solid #2b4438;border-radius:24px;background:#111c17;box-shadow:0 24px 80px #0008}
-.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}.auth-brand b{display:block;font-size:19px}.auth-brand small{display:block;color:#90a99b;font-size:10px;letter-spacing:1.5px;margin-top:4px}
-.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:5px;background:#0b1510;border-radius:13px;margin-bottom:24px}.auth-tabs button{background:transparent;color:#9bb3a7;border:0}.auth-tabs button.active{background:#1d3a2d;color:#72e0ae}
-.auth-card h2{font-size:25px;margin:0 0 8px}.auth-card .muted{color:#9db5a8;margin:0 0 20px}.auth-card label{display:block;color:#c8dbd0;font-size:13px;margin-bottom:7px}.auth-card input{width:100%;padding:12px 14px;border-radius:11px;background:#09130e;border:1px solid #2b4337;color:white}.auth-card input:focus{outline:2px solid #20b981}.auth-card .field{margin-bottom:15px}.auth-submit{width:100%;min-height:46px;margin-top:5px;background:linear-gradient(135deg,#20b981,#0d825b);border:0;color:white;font-weight:700;border-radius:12px}.auth-foot{text-align:center;color:#81998c;font-size:12px;margin:18px 0 0}
-.app{gap:22px}.content{padding:25px;gap:22px}.panel,.post,.stat,.media-card{border-radius:17px}.panel{padding:21px;margin-bottom:18px}.stats,.quick,.row{gap:16px}.post{padding:15px;margin:9px 0}.toolbar{gap:10px;flex-wrap:wrap}
-@media(max-width:760px){.content{padding:15px 12px 94px}.panel{padding:16px;margin-bottom:14px}.stats,.quick,.row{gap:11px}.post{padding:12px}.auth-card{padding:23px 19px}}
 
-/* Interaction polish: visible press, focus and loading feedback */
-button,.mobile-nav button,.nav button{-webkit-tap-highlight-color:transparent;transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease,filter .16s ease}
-button:hover{filter:brightness(1.06)}
-button:active,.nav button:active,.mobile-nav button:active{transform:scale(.97);filter:brightness(.88);background:#0f6044!important;color:#fff!important;box-shadow:inset 0 2px 5px #071d14a8!important}
-button:focus-visible,.nav button:focus-visible,.mobile-nav button:focus-visible{outline:2px solid #69d6a5;outline-offset:2px}
-button:disabled{opacity:.68;cursor:wait;transform:none;filter:none}
-button.is-loading{position:relative;pointer-events:none;padding-left:38px}
-button.is-loading:before{content:"";position:absolute;left:14px;top:50%;width:14px;height:14px;margin-top:-8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:tmspin .65s linear infinite}
-@keyframes tmspin{to{transform:rotate(360deg)}}
-.tabs button.active{background:#176f50!important;color:#fff!important;border-color:#23966a!important;box-shadow:0 3px 10px #167a5530}
-.nav button.active{background:#244436!important;color:#eafff2!important}
-.mobile-nav button.active{background:#1b4935!important;color:#9af0c2!important}
-.mobile-nav button.active small{color:#b8f5d3!important}
-.auth-tabs button:active{background:#176f50!important;color:#fff!important}
-.auth-submit:active{background:#0b6748!important;box-shadow:inset 0 3px 8px #063b2b!important}
-@media(max-width:900px){.view{scroll-margin-top:8px}.compose-hero{margin-top:0}.topright button{min-height:42px}.mobile-nav button{min-height:54px}}
 </style></head>
 <body>
 <div id="authOverlay" class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="logo">✈</div><div><b>TeleManager Pro</b><small>YOUR PRIVATE WORKSPACE</small></div></div><div class="auth-tabs"><button id="loginTab" class="active" onclick="setAuthMode('login')">Login</button><button id="registerTab" onclick="setAuthMode('register')">Register</button></div><form onsubmit="submitAuth(event)"><h2 id="authHeading">Welcome back</h2><p id="authSub" class="muted">Log in with your mobile number and password.</p><div class="field"><label>Mobile Number (+91)</label><input id="authPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" required></div><div class="field"><label>Password</label><input id="authPassword" type="password" minlength="8" placeholder="At least 8 characters" required></div><div class="field hide" id="confirmPasswordField"><label>Confirm Password</label><input id="authConfirmPassword" type="password" minlength="8" placeholder="Re-enter password"></div><div class="field hide" id="setupKeyField"><label>Initial Owner Setup Key</label><input id="authSetupKey" type="password" autocomplete="off" placeholder="Provided by app owner"></div><button id="authSubmit" class="auth-submit" type="submit">Login securely</button></form><p class="auth-foot">No OTP or SMS charges. Mobile number format is checked, not phone ownership.</p></div></div>
