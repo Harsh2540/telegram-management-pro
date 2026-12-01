@@ -15,6 +15,33 @@ create table if not exists public.app_sessions (
  expires_at timestamptz not null,
  created_at timestamptz not null default now()
 );
+
+-- Ensure the optional media/link feature tables exist before adding tenant ownership.
+create table if not exists public.media_assets (
+ id uuid primary key default gen_random_uuid(),
+ name text not null,
+ mime text not null,
+ size_bytes bigint not null default 0,
+ storage_key text not null,
+ url text not null,
+ created_at timestamptz not null default now()
+);
+create table if not exists public.link_campaigns (
+ id uuid primary key default gen_random_uuid(),
+ title text not null,
+ destination_url text not null,
+ code text not null unique,
+ active boolean not null default true,
+ created_at timestamptz not null default now()
+);
+create table if not exists public.link_clicks (
+ id uuid primary key default gen_random_uuid(),
+ campaign_id uuid not null references public.link_campaigns(id) on delete cascade,
+ visitor_hash text not null,
+ user_agent text,
+ created_at timestamptz not null default now()
+);
+
 create index if not exists app_sessions_lookup_idx on public.app_sessions(token_hash,expires_at);
 alter table public.channels add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
 alter table public.posts add column if not exists owner_id uuid references public.app_users(id) on delete cascade;
