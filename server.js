@@ -54,6 +54,12 @@ app.post("/api/auth/register", authRateLimit, async (req,res) => {
     const password=String(req.body.password||"");
     if(!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({error:"Enter a valid 10-digit Indian mobile number."});
     if(password.length<8 || password.length>128) return res.status(400).json({error:"Password must be between 8 and 128 characters."});
+    const {data:claim}=await supabase.from("legacy_workspace_claim").select("id").eq("id",1).maybeSingle();
+    if(!claim) {
+      const setupKey=String(req.body.setup_key||"");
+      if(!process.env.OWNER_SETUP_KEY || setupKey!==process.env.OWNER_SETUP_KEY)
+        return res.status(403).json({error:"Initial account setup key is required. Ask the app owner for the key."});
+    }
     const h=await makePasswordHash(password);
     const {data:user,error}=await supabase.from("app_users").insert({phone,password_salt:h.salt,password_hash:h.hash}).select("id,phone,created_at").single();
     if(error) return res.status(error.code==="23505"?409:400).json({error:error.code==="23505"?"This mobile number is already registered. Please log in.":error.message});
