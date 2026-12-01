@@ -61,7 +61,8 @@ async function uploadMedia(file) {
   const {error}=await supabase.storage.from(BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});
   if(error) throw error;
   const {data}=supabase.storage.from(BUCKET).getPublicUrl(key);
-  return {url:data.publicUrl,key,mime:file.mimetype,name:file.originalname};
+  const asset=await db("media_assets",supabase.from("media_assets").insert({name:file.originalname,mime:file.mimetype,size_bytes:file.size,storage_key:key,url:data.publicUrl}).select("id").single());
+  return {id:asset.id,url:data.publicUrl,key,storage_key:key,mime:file.mimetype,name:file.originalname,size_bytes:file.size};
 }
 app.get("/api/health",(_,res)=>res.json({ok:true,storage:"supabase"}));
 app.get("/api/links",async(_,res)=>{
@@ -188,6 +189,18 @@ app.post("/api/upload",upload.single("media"),async(req,res)=>{
   if(!isImage && !isVideo) throw Error("Upload a photo, GIF or video (MP4 recommended).");
   res.json(await uploadMedia(req.file));
  } catch(e){fail(res,e);}
+});
+app.get("/api/media",async(_,res)=>{
+ try{const rows=await db("media_assets",supabase.from("media_assets").select("id,name,mime,size_bytes,url,storage_key,created_at").order("created_at",{ascending:false}).limit(500));res.json(rows);}
+ catch(e){fail(res,e);}
+});
+app.post("/api/media/upload",upload.array("media",20),async(req,res)=>{
+ try{if(!req.files?.length)throw Error("Choose at least one photo, GIF or video.");const out=[];for(const file of req.files){const image=file.mimetype.startsWith("image/")||/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.originalname);const video=file.mimetype.startsWith("video/")||/\.(mp4|mov|m4v)$/i.test(file.originalname);if(!image&&!video)throw Error(`Unsupported media: ${file.originalname}`);out.push(await uploadMedia(file));}res.json(out);}
+ catch(e){fail(res,e);}
+});
+app.delete("/api/media/:id",async(req,res)=>{
+ try{const asset=await db("media_assets",supabase.from("media_assets").select("id,storage_key").eq("id",req.params.id).single());const {error:storageError}=await supabase.storage.from(BUCKET).remove([asset.storage_key]);if(storageError)throw storageError;await db("media_assets",supabase.from("media_assets").delete().eq("id",asset.id));res.json({ok:true});}
+ catch(e){fail(res,e);}
 });
 app.post("/api/posts/bulk",async(req,res)=>{
  try {
