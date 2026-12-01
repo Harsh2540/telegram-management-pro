@@ -106,7 +106,7 @@ async function telegram(channel, method, body) {
 async function getChannel(id, ownerId) {
   return db("channels",supabase.from("channels").select("*").eq("id",id).eq("owner_id",ownerId).single());
 }
-async function uploadMedia(file, ownerId) {
+async function assertOwnedChannel(channelId, ownerId) {\n  const {data,error}=await supabase.from("channels").select("id").eq("id",channelId).eq("owner_id",ownerId).single();\n  if(error || !data) throw new Error("Selected channel is not available in your account.");\n}\nasync function uploadMedia(file, ownerId) {
   const ext=path.extname(file.originalname).toLowerCase() || (file.mimetype==="image/gif"?".gif":".jpg");
   const key=`${ownerId}/${Date.now()}-${crypto.randomBytes(5).toString("hex")}${ext}`;
   const {error}=await supabase.storage.from(BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});
