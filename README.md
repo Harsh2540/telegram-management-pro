@@ -9,7 +9,8 @@
 - Existing PWA assets and Telegram scheduling features are retained.
 
 ## Before deployment
-1. Run `auth-multitenant-setup.sql` in Supabase SQL Editor.
+1. Confirm the existing base schema and scheduler/media/link tables are already installed in Supabase.
+2. Run `auth-multitenant-setup.sql` in Supabase SQL Editor. This migration adds account tables and owner columns; it does not replace the existing base schema.
 2. Deploy this branch to Render.
 3. Register the existing owner's mobile number first. The first account claims the unassigned existing data.
 4. Other accounts will have separate owner-scoped records.
