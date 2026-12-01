@@ -127,3 +127,16 @@ begin
  returning p.*;
 end;
 $$;
+
+
+-- These SECURITY DEFINER RPCs must only be callable by the trusted server
+-- using the Supabase service-role key, never by browser/anon clients.
+revoke all on function public.claim_legacy_workspace(uuid) from public;
+revoke all on function public.claim_legacy_workspace(uuid) from anon;
+revoke all on function public.claim_legacy_workspace(uuid) from authenticated;
+grant execute on function public.claim_legacy_workspace(uuid) to service_role;
+
+revoke all on function public.claim_due_posts(timestamptz, integer) from public;
+revoke all on function public.claim_due_posts(timestamptz, integer) from anon;
+revoke all on function public.claim_due_posts(timestamptz, integer) from authenticated;
+grant execute on function public.claim_due_posts(timestamptz, integer) to service_role;
