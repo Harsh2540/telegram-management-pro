@@ -21,6 +21,21 @@ app.get("/", (_, res) => res.sendFile(path.join(__dirname, "public", "index.html
 // Public, lightweight endpoint for Render health checks and external keep-alive pings.
 app.get("/healthz", (_req, res) => res.status(200).type("text/plain").send("ok"));
 
+
+// Lightweight per-process throttling for public password endpoints.
+const authAttempts = new Map();
+function authRateLimit(req,res,next) {
+  const key = `${req.ip}:${req.path}`;
+  const now = Date.now();
+  const state = authAttempts.get(key) || { count:0, resetAt:now+15*60*1000 };
+  if(now > state.resetAt) { state.count=0; state.resetAt=now+15*60*1000; }
+  state.count++;
+  authAttempts.set(key,state);
+  if(state.count > 12) return res.status(429).json({error:"Too many attempts. Please wait 15 minutes and try again."});
+  if(authAttempts.size > 5000) for(const [k,v] of authAttempts) if(now > v.resetAt) authAttempts.delete(k);
+  next();
+}
+
 async function makePasswordHash(password, salt = crypto.randomBytes(16).toString("hex")) {
   const hash = await scrypt(password, salt, 64);
   return { salt, hash: hash.toString("hex") };
@@ -33,12 +48,12 @@ async function createSession(userId) {
   if (error) throw error;
   return token;
 }
-app.post("/api/auth/register", async (req,res) => {
+app.post("/api/auth/register", authRateLimit, async (req,res) => {
   try {
     const phone=String(req.body.phone||"").replace(/\D/g,"");
     const password=String(req.body.password||"");
     if(!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({error:"Enter a valid 10-digit Indian mobile number."});
-    if(password.length<8) return res.status(400).json({error:"Password must be at least 8 characters."});
+    if(password.length<8 || password.length>128) return res.status(400).json({error:"Password must be between 8 and 128 characters."});
     const h=await makePasswordHash(password);
     const {data:user,error}=await supabase.from("app_users").insert({phone,password_salt:h.salt,password_hash:h.hash}).select("id,phone,created_at").single();
     if(error) return res.status(error.code==="23505"?409:400).json({error:error.code==="23505"?"This mobile number is already registered. Please log in.":error.message});
@@ -48,10 +63,10 @@ app.post("/api/auth/register", async (req,res) => {
     res.json({token,user});
   } catch(e){res.status(500).json({error:e.message||"Registration failed."});}
 });
-app.post("/api/auth/login", async (req,res) => {
+app.post("/api/auth/login", authRateLimit, async (req,res) => {
   try {
     const phone=String(req.body.phone||"").replace(/\D/g,""), password=String(req.body.password||"");
-    if(!/^[6-9]\d{9}$/.test(phone)||!password) return res.status(400).json({error:"Enter your 10-digit mobile number and password."});
+    if(!/^[6-9]\d{9}$/.test(phone)||!password||password.length>128) return res.status(400).json({error:"Enter your 10-digit mobile number and a valid password."});
     const {data:user,error}=await supabase.from("app_users").select("*").eq("phone",phone).single();
     if(error||!user) return res.status(401).json({error:"Mobile number or password is incorrect."});
     const h=await makePasswordHash(password,user.password_salt);
@@ -340,9 +355,23 @@ app.post("/api/backup/restore",async(req,res)=>{
  try {
   const b=req.body;
   if(!b || !Array.isArray(b.posts) || !Array.isArray(b.templates)) throw Error("Invalid backup file.");
-  // Restore posts/templates only; bot tokens are deliberately never exported.
-  if(b.posts.length) await db("posts",supabase.from("posts").upsert(b.posts.map(({id,...p})=>({...p,owner_id:req.user.id}))));
-  if(b.templates.length) await db("templates",supabase.from("templates").upsert(b.templates.map(({id,...p})=>({...p,owner_id:req.user.id}))));
+  if(b.posts.length>5000 || b.templates.length>1000) throw Error("Backup contains too many records.");
+  // Restore only whitelisted fields and reject posts linked to another account's channel.
+  const postRows=b.posts.map(p=>({
+   owner_id:req.user.id,channel_id:p.channel_id,message:String(p.message||""),media_url:p.media_url||null,
+   media_key:p.media_key||null,media_type:p.media_type||"none",scheduled_at:p.scheduled_at,
+   status:["draft","scheduled","sent","failed"].includes(p.status)?p.status:"draft",
+   repeat_rule:["none","daily","weekly"].includes(p.repeat_rule)?p.repeat_rule:"none",
+   repeat_days:Array.isArray(p.repeat_days)?p.repeat_days:[],template_id:null
+  }));
+  await Promise.all(postRows.map(p=>{
+   if(!p.channel_id) throw Error("Backup post is missing its channel.");
+   return assertOwnedChannel(p.channel_id,req.user.id);
+  }));
+  const templateRows=b.templates.map(t=>({owner_id:req.user.id,name:String(t.name||"").slice(0,200),message:String(t.message||""),media_url:t.media_url||null,media_key:t.media_key||null,media_type:t.media_type||"none"}));
+  if(templateRows.some(t=>!t.name)) throw Error("Backup contains a template without a name.");
+  if(postRows.length) await db("posts",supabase.from("posts").insert(postRows));
+  if(templateRows.length) await db("templates",supabase.from("templates").insert(templateRows));
   res.json({ok:true});
  } catch(e){fail(res,e);}
 });
