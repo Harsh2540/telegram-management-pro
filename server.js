@@ -16,6 +16,8 @@ const ADMIN_PIN = process.env.ADMIN_PIN || "";
 app.use(express.json({ limit: "5mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/", (_, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+// Public, lightweight endpoint for Render health checks and external keep-alive pings.
+app.get("/healthz", (_req, res) => res.status(200).type("text/plain").send("ok"));
 
 function auth(req,res,next) {
   if (!ADMIN_PIN) return next();
@@ -274,14 +276,27 @@ app.post("/api/backup/restore",async(req,res)=>{
  } catch(e){fail(res,e);}
 });
 
-// Scheduler: one due post at a time, status transitions are persisted in Supabase.
+// Database-backed scheduler. Supabase atomically claims due rows so restarts or
+// overlapping ticks do not normally send the same scheduled post twice.
 let busy=false;
 async function tick(){
  if(busy) return; busy=true;
  try {
+  const now=new Date();
+  // Recover jobs left in processing if the process died during a send.
+  // A long in-flight send could theoretically be retried; Telegram does not
+  // provide an idempotency key for sendMessage/sendMediaGroup.
+  const staleBefore=new Date(Date.now()-20*60*1000).toISOString();
+  const {error:recoverError}=await supabase.from("posts")
+   .update({status:"scheduled",processing_started_at:null,error:"Recovered after an interrupted scheduler run.",updated_at:now.toISOString()})
+   .eq("status","processing").lt("processing_started_at",staleBefore);
+  if(recoverError) throw recoverError;
+
   const paused=await db("settings",supabase.from("settings").select("value").eq("key","paused").maybeSingle());
   if(paused?.value==="true") return;
-  const due=await db("posts",supabase.from("posts").select("*").eq("status","scheduled").lte("scheduled_at",new Date().toISOString()).order("scheduled_at").limit(10));
+
+  // claim_due_posts() is an atomic Postgres function installed by the SQL migration.
+  const due=await db("posts",supabase.rpc("claim_due_posts",{p_now:now.toISOString(),p_limit:10}));
   for(const p of due){
    try {
     const ch=await getChannel(p.channel_id);
@@ -299,45 +314,50 @@ async function tick(){
       }
       form.append('media',JSON.stringify(album));result=await telegram(ch,'sendMediaGroup',form);
      } else {
-     const form=new FormData();
-     form.append("chat_id",ch.chat_id);
-     if(p.message) form.append("caption",p.message);
-     const mediaResponse=await fetch(p.media_url);
-     if(!mediaResponse.ok) throw new Error("Could not download media from cloud storage.");
-     const mediaBlob=await mediaResponse.blob();
-     const mediaName=(p.media_url.split("/").pop()||"media").split("?")[0];
-     const mediaType=String(p.media_type||"").toLowerCase();
-     const isGif=mediaType==="gif" || /\.gif(\?|$)/i.test(p.media_url) || mediaResponse.headers.get("content-type")==="image/gif";
-     const isVideo=mediaType==="video" || mediaBlob.type.startsWith("video/") || /\.(mp4|mov|m4v)(\?|$)/i.test(p.media_url);
-     if(isVideo){
-      form.append("video",mediaBlob,mediaName.endsWith(".mp4")||mediaName.endsWith(".mov")||mediaName.endsWith(".m4v")?mediaName:`${mediaName}.mp4`);
-      result=await telegram(ch,"sendVideo",form);
-     } else if(isGif){
-      form.append("animation",mediaBlob,mediaName.endsWith(".gif")?mediaName:`${mediaName}.gif`);
-      result=await telegram(ch,"sendAnimation",form);
-     } else {
-      form.append("photo",mediaBlob,mediaName);
-      result=await telegram(ch,"sendPhoto",form);
-     }
+      const form=new FormData();
+      form.append("chat_id",ch.chat_id);
+      if(p.message) form.append("caption",p.message);
+      const mediaResponse=await fetch(p.media_url);
+      if(!mediaResponse.ok) throw new Error("Could not download media from cloud storage.");
+      const mediaBlob=await mediaResponse.blob();
+      const mediaName=(p.media_url.split("/").pop()||"media").split("?")[0];
+      const mediaType=String(p.media_type||"").toLowerCase();
+      const isGif=mediaType==="gif" || /\.gif(\?|$)/i.test(p.media_url) || mediaResponse.headers.get("content-type")==="image/gif";
+      const isVideo=mediaType==="video" || mediaBlob.type.startsWith("video/") || /\.(mp4|mov|m4v)(\?|$)/i.test(p.media_url);
+      if(isVideo){
+       form.append("video",mediaBlob,mediaName.endsWith(".mp4")||mediaName.endsWith(".mov")||mediaName.endsWith(".m4v")?mediaName:`${mediaName}.mp4`);
+       result=await telegram(ch,"sendVideo",form);
+      } else if(isGif){
+       form.append("animation",mediaBlob,mediaName.endsWith(".gif")?mediaName:`${mediaName}.gif`);
+       result=await telegram(ch,"sendAnimation",form);
+      } else {
+       form.append("photo",mediaBlob,mediaName);
+       result=await telegram(ch,"sendPhoto",form);
+      }
      }
     } else {
      result=await telegram(ch,"sendMessage",{chat_id:ch.chat_id,text:p.message});
     }
     const sentAt=new Date().toISOString();
+    const messageId=Array.isArray(result)?result[0]?.message_id:result.message_id;
     if(p.repeat_rule==="daily" || p.repeat_rule==="weekly"){
      const next=new Date(p.scheduled_at);
-     do { next.setUTCDate(next.getUTCDate()+(p.repeat_rule==="daily"?1:1)); }
+     do { next.setUTCDate(next.getUTCDate()+1); }
      while(p.repeat_rule==="weekly" && p.repeat_days?.length && !p.repeat_days.includes(String(next.getUTCDay())));
-     await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:Array.isArray(result)?result[0]?.message_id:result.message_id,status:"scheduled",error:null}).eq("id",p.id);
+     const {error}=await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:messageId,status:"scheduled",error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
+     if(error) throw error;
     } else {
-     await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:Array.isArray(result)?result[0]?.message_id:result.message_id,error:null}).eq("id",p.id);
+     const {error}=await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:messageId,error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
+     if(error) throw error;
     }
    } catch(e) {
-    await supabase.from("posts").update({status:"failed",error:e.message,updated_at:new Date().toISOString()}).eq("id",p.id);
+    await supabase.from("posts").update({status:"failed",error:e.message,processing_started_at:null,updated_at:new Date().toISOString()}).eq("id",p.id);
    }
   }
  } catch(e){ console.error("Scheduler error:",e.message); }
  finally {busy=false;}
 }
+// Run once at boot, then poll frequently. The DB, not process memory, is the source of truth.
+tick();
 setInterval(tick,5000);
 app.listen(PORT,()=>console.log(`Telegram Management Pro running on ${PORT}`));
