@@ -93,3 +93,37 @@ begin
   return true;
 end;
 $$;
+
+-- Scheduler compatibility: add the processing lease column and allow the
+-- scheduler's transient "processing" state on databases created from schema.sql.
+alter table public.posts add column if not exists processing_started_at timestamptz;
+alter table public.posts drop constraint if exists posts_status_check;
+alter table public.posts add constraint posts_status_check
+ check (status in ('draft','scheduled','processing','sent','failed'));
+
+create or replace function public.claim_due_posts(p_now timestamptz, p_limit integer default 10)
+returns setof public.posts
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+ return query
+ with due as (
+   select id
+   from public.posts
+   where status = 'scheduled'
+     and scheduled_at <= p_now
+   order by scheduled_at asc
+   limit greatest(1, least(coalesce(p_limit,10),100))
+   for update skip locked
+ )
+ update public.posts p
+ set status = 'processing',
+     processing_started_at = p_now,
+     updated_at = p_now
+ from due
+ where p.id = due.id
+ returning p.*;
+end;
+$$;
