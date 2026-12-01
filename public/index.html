@@ -104,6 +104,66 @@ button{background:#167a55;box-shadow:none;border-radius:14px;min-height:44px}but
   .quick{grid-template-columns:1fr}
 }
 
+
+/* Compact mobile pass: reduce oversized typography, padding and wasted vertical space */
+@media(max-width:900px){
+  html{font-size:14px}
+  body{font-size:13px;line-height:1.42}
+  .content{padding:12px 11px calc(82px + env(safe-area-inset-bottom))}
+  .top{min-height:54px;padding:8px 11px;gap:7px 6px}
+  .top h1{font-size:13px;line-height:1.2}
+  .mobilehead{font-size:13px}
+  .topright button{min-height:36px;padding:6px 5px;font-size:11px;border-radius:10px}
+  .welcome{margin:0 0 12px;gap:9px}
+  .welcome h2{font-size:19px;line-height:1.2}
+  .welcome p,.welcome .muted{font-size:13px;margin:3px 0}
+  .stats{gap:8px;margin-bottom:12px}
+  .stat{padding:11px;border-radius:14px}
+  .statlabel{font-size:11px}
+  .statnum{font-size:22px;margin-top:4px}
+  .staticon{width:29px;height:29px;border-radius:9px}
+  .panel{padding:13px;margin-bottom:11px;border-radius:15px}
+  .panel h3{font-size:14px;margin-bottom:11px}
+  .layout{gap:10px}
+  .post{padding:10px;margin:6px 0;gap:8px;border-radius:12px}
+  .post b{font-size:12px}
+  .post p{font-size:12px;line-height:1.4;margin:4px 0}
+  .field{gap:5px;margin-bottom:10px}
+  .field label{font-size:11px}
+  .field input,.field textarea,.field select{min-height:42px;padding:9px 11px;font-size:14px}
+  .field textarea{min-height:88px}
+  button{min-height:38px;padding:8px 11px;font-size:12px;border-radius:11px}
+  .compose-hero{padding:15px 16px;margin-bottom:12px;border-radius:15px;min-height:0}
+  .compose-hero h2{font-size:18px;margin:4px 0}
+  .compose-hero p{font-size:12px;line-height:1.35}
+  .eyebrow{font-size:9px;letter-spacing:1.3px}
+  .hero-mark{width:43px;height:43px;font-size:25px;border-radius:13px}
+  .mobile-nav{padding:4px 3px calc(5px + env(safe-area-inset-bottom))}
+  .mobile-nav button{min-height:46px;padding:4px 2px;font-size:18px}
+  .mobile-nav small{font-size:9px}
+  .media-library-grid{gap:8px}
+  .media-card .asset-preview{height:96px}
+  .media-card .asset-meta{padding:8px}
+  .quick{gap:8px}
+  .quick button{padding:10px;font-size:11px}
+  .empty{padding:18px;font-size:12px}
+}
+@media(max-width:520px){
+  .auth-screen{padding:12px;align-items:center}
+  .auth-card{width:min(100%,390px);padding:20px 17px;border-radius:18px}
+  .auth-brand{margin-bottom:17px}
+  .auth-brand b{font-size:17px}
+  .auth-tabs{margin-bottom:17px;padding:4px}
+  .auth-card h2{font-size:21px}
+  .auth-card .muted{font-size:13px;margin-bottom:15px}
+  .auth-card .field{margin-bottom:11px}
+  .auth-card label{font-size:12px}
+  .auth-card input{min-height:43px;padding:10px 12px;font-size:14px}
+  .auth-foot{font-size:10px;line-height:1.4;margin-top:12px}
+  .compose-hero{padding:14px}
+  .welcome>button{min-height:42px}
+}
+
 </style><style>
 .auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 15% 12%,rgba(26,183,125,.18),transparent 34%),linear-gradient(145deg,#0b1110,#15201b 60%,#090e0c);overflow:auto;color:#edf8f2}
 .auth-card{width:min(100%,440px);padding:30px;border:1px solid #2b4438;border-radius:24px;background:#111c17;box-shadow:0 24px 80px #0008}
@@ -161,7 +221,7 @@ const $=id=>document.getElementById(id);
 async function api(url,opt={}){opt.headers={...(opt.headers||{}),...(AUTH_TOKEN?{Authorization:"Bearer "+AUTH_TOKEN}:{})};if(opt.body&&!(opt.body instanceof FormData)){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(opt.body)}const r=await fetch("/api"+url,opt),j=await r.json();if(!r.ok){if(r.status===401){AUTH_TOKEN="";localStorage.removeItem("tm_auth_token");$("authOverlay").classList.remove("hide")}throw Error(j.error||"Request failed")}return j}
 function toast(s){$("toast").textContent=s;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",3200)}
 function setAuthMode(mode){AUTH_MODE=mode;const login=mode==="login";$("loginTab").classList.toggle("active",login);$("registerTab").classList.toggle("active",!login);$("authHeading").textContent=login?"Welcome back":"Create your account";$("authSub").textContent=login?"Log in with your mobile number and password.":"Register with your 10-digit Indian mobile number."; $("confirmPasswordField").classList.toggle("hide",login);$("setupKeyField").classList.toggle("hide",login);$("authConfirmPassword").required=!login;$("authSetupKey").required=false;$("authSubmit").textContent=login?"Login securely":"Create account"}
-async function submitAuth(e){e.preventDefault();const btn=$("authSubmit"),original=btn.textContent;if(btn.disabled)return;btn.disabled=true;btn.classList.add("is-loading");btn.textContent=AUTH_MODE==="register"?"Creating account…":"Signing in…";try{const phone=$("authPhone").value.replace(/\D/g,""),password=$("authPassword").value;if(AUTH_MODE==="register"&&password!==$("authConfirmPassword").value)throw Error("Passwords do not match.");const r=await fetch("/api/auth/"+AUTH_MODE,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone,password,setup_key:AUTH_MODE==="register"?$("authSetupKey").value:""})});const j=await r.json();if(!r.ok)throw Error(j.error||"Authentication failed.");AUTH_TOKEN=j.token;localStorage.setItem("tm_auth_token",AUTH_TOKEN);await load();$("authOverlay").classList.add("hide");toast(AUTH_MODE==="register"?"Account created":"Welcome back!")}catch(e){toast(e.message)}finally{btn.disabled=false;btn.classList.remove("is-loading");btn.textContent=original}}
+async function submitAuth(e){e.preventDefault();const btn=$("authSubmit"),original=btn.textContent;if(btn.disabled)return;btn.disabled=true;btn.classList.add("is-loading");btn.textContent=AUTH_MODE==="register"?"Creating account…":"Signing in…";try{const phone=$("authPhone").value.replace(/\D/g,""),password=$("authPassword").value;if(AUTH_MODE==="register"&&password!==$("authConfirmPassword").value)throw Error("Passwords do not match.");const r=await fetch("/api/auth/"+AUTH_MODE,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone,password,setup_key:AUTH_MODE==="register"?$("authSetupKey").value:""})});const j=await r.json();if(!r.ok)throw Error(j.error||"Authentication failed.");AUTH_TOKEN=j.token;localStorage.setItem("tm_auth_token",AUTH_TOKEN);$("authOverlay").classList.add("hide");window.scrollTo({top:0,behavior:"instant"});toast("Signed in · Loading workspace…");load().then(()=>toast(AUTH_MODE==="register"?"Account created":"Welcome back!")).catch(err=>toast("Signed in, but workspace could not load: "+err.message))}catch(e){toast(e.message)}finally{btn.disabled=false;btn.classList.remove("is-loading");btn.textContent=original}}
 async function logout(){const token=AUTH_TOKEN;AUTH_TOKEN="";localStorage.removeItem("tm_auth_token");DATA={channels:[],posts:[],templates:[]};$("authOverlay").classList.remove("hide");setAuthMode("login");$("authPassword").value="";$("authConfirmPassword").value="";$("authSetupKey").value="";window.scrollTo({top:0,behavior:"instant"});toast("Logged out");if(token){fetch("/api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+token}}).catch(()=>{})}}
 
 async function load(){DATA=await api("/bootstrap");renderAll()}
@@ -226,7 +286,7 @@ async function loadLinks(){try{const rows=await api('/links');$('linkList').inne
 function copyTracking(url){navigator.clipboard.writeText(url).then(()=>toast('Tracking link copied')).catch(()=>toast('Could not copy link'));}
 async function deleteTrackingLink(id){if(!confirm('Delete this tracking link and its click history?'))return;try{await api('/links/'+id,{method:'DELETE'});await loadLinks();}catch(e){toast(e.message);}}
 const originalPage=page;page=function(id,btn){originalPage(id,btn);if(id==='links')loadLinks();};
-window.addEventListener("load",async()=>{initTheme();setTodayDate();setAuthMode("login");if(AUTH_TOKEN){try{await load();$("authOverlay").classList.add("hide")}catch(e){AUTH_TOKEN="";localStorage.removeItem("tm_auth_token");$("authOverlay").classList.remove("hide")}}else{$("authOverlay").classList.remove("hide")}});
+window.addEventListener("load",async()=>{initTheme();setTodayDate();setAuthMode("login");if(AUTH_TOKEN){$("authOverlay").classList.add("hide");try{await load()}catch(e){AUTH_TOKEN="";localStorage.removeItem("tm_auth_token");$("authOverlay").classList.remove("hide");toast("Session expired. Please log in again.")}}else{$("authOverlay").classList.remove("hide")}});
 
 if('serviceWorker' in navigator && location.protocol==='https:') window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 </script></body></html>
