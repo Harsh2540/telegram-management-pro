@@ -262,7 +262,7 @@ app.post("/api/posts/bulk",async(req,res)=>{
    repeat_rule:p.repeat_rule||"none", repeat_days:p.repeat_days||[],
    template_id:p.template_id||null
   }));
-  if(!rows.length) throw Error("Add at least one post.");
+  if(!rows.length) throw Error("Add at least one post.");\n  await Promise.all(rows.map(p=>assertOwnedChannel(p.channel_id,req.user.id)));
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
   const now=Date.now();
   if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
@@ -288,7 +288,7 @@ app.post("/api/posts",async(req,res)=>{
 app.patch("/api/posts/:id",async(req,res)=>{
  try {
   const allowed=["channel_id","message","media_url","media_key","media_type","scheduled_at","status","repeat_rule","repeat_days"];
-  const patch={updated_at:new Date().toISOString()};
+  const patch={updated_at:new Date().toISOString()};\n  if(req.body.channel_id) await assertOwnedChannel(req.body.channel_id,req.user.id);
   for(const k of allowed) if(req.body[k]!==undefined) patch[k]=req.body[k];
   const row=await db("posts",supabase.from("posts").update(patch).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
