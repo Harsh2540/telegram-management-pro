@@ -106,7 +106,10 @@ async function telegram(channel, method, body) {
 async function getChannel(id, ownerId) {
   return db("channels",supabase.from("channels").select("*").eq("id",id).eq("owner_id",ownerId).single());
 }
-async function assertOwnedChannel(channelId, ownerId) {\n  const {data,error}=await supabase.from("channels").select("id").eq("id",channelId).eq("owner_id",ownerId).single();\n  if(error || !data) throw new Error("Selected channel is not available in your account.");\n}\nasync function uploadMedia(file, ownerId) {
+async function assertOwnedChannel(channelId, ownerId) {
+  const {data,error}=await supabase.from("channels").select("id").eq("id",channelId).eq("owner_id",ownerId).single();
+  if(error || !data) throw new Error("Selected channel is not available in your account.");
+}\nasync function uploadMedia(file, ownerId) {
   const ext=path.extname(file.originalname).toLowerCase() || (file.mimetype==="image/gif"?".gif":".jpg");
   const key=`${ownerId}/${Date.now()}-${crypto.randomBytes(5).toString("hex")}${ext}`;
   const {error}=await supabase.storage.from(BUCKET).upload(key,file.buffer,{contentType:file.mimetype,upsert:false});
@@ -262,7 +265,8 @@ app.post("/api/posts/bulk",async(req,res)=>{
    repeat_rule:p.repeat_rule||"none", repeat_days:p.repeat_days||[],
    template_id:p.template_id||null
   }));
-  if(!rows.length) throw Error("Add at least one post.");\n  await Promise.all(rows.map(p=>assertOwnedChannel(p.channel_id,req.user.id)));
+  if(!rows.length) throw Error("Add at least one post.");
+  await Promise.all(rows.map(p=>assertOwnedChannel(p.channel_id,req.user.id)));
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
   const now=Date.now();
   if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
@@ -288,7 +292,8 @@ app.post("/api/posts",async(req,res)=>{
 app.patch("/api/posts/:id",async(req,res)=>{
  try {
   const allowed=["channel_id","message","media_url","media_key","media_type","scheduled_at","status","repeat_rule","repeat_days"];
-  const patch={updated_at:new Date().toISOString()};\n  if(req.body.channel_id) await assertOwnedChannel(req.body.channel_id,req.user.id);
+  const patch={updated_at:new Date().toISOString()};
+  if(req.body.channel_id) await assertOwnedChannel(req.body.channel_id,req.user.id);
   for(const k of allowed) if(req.body[k]!==undefined) patch[k]=req.body[k];
   const row=await db("posts",supabase.from("posts").update(patch).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
