@@ -292,8 +292,14 @@ app.post("/api/posts/bulk",async(req,res)=>{
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
   const now=Date.now();
   if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
-  const data=await db("posts",supabase.from("posts").insert(rows).select("*"));
-  res.json({inserted:data.length,posts:data});
+  const uniqueRows=[];
+  for(const p of rows){
+   const found=await db("posts",supabase.from("posts").select("id").eq("owner_id",req.user.id).eq("channel_id",p.channel_id).eq("scheduled_at",p.scheduled_at).eq("message",p.message).eq("status",p.status).limit(1));
+   if(!found.length)uniqueRows.push(p);
+  }
+  if(!uniqueRows.length){res.json({inserted:0,duplicates:rows.length,posts:[]});return;}
+  const data=await db("posts",supabase.from("posts").insert(uniqueRows).select("*"));
+  res.json({inserted:data.length,duplicates:rows.length-data.length,posts:data});
  } catch(e){fail(res,e);}
 });
 app.post("/api/posts",async(req,res)=>{
@@ -304,6 +310,8 @@ app.post("/api/posts",async(req,res)=>{
   const scheduledMs=Date.parse(p.scheduled_at);
   if(!Number.isFinite(scheduledMs)) throw Error("Invalid schedule date/time. Please select the date and time again.");
   if((p.status||"scheduled")==="scheduled" && scheduledMs < Date.now()+10000) throw Error("The selected schedule time must be at least 10 seconds in the future. Please check your date, time and timezone.");
+  const duplicate=await db("posts",supabase.from("posts").select("*").eq("owner_id",req.user.id).eq("channel_id",p.channel_id).eq("scheduled_at",p.scheduled_at).eq("message",p.message||"").eq("status",p.status||"scheduled").limit(1));
+  if(duplicate.length){res.json({...duplicate[0],duplicate:true});return;}
   const row=await db("posts",supabase.from("posts").insert({
    owner_id:req.user.id,channel_id:p.channel_id,message:p.message||"",media_url:p.media_url||null,media_key:p.media_key||null,
    media_type:p.media_type||"none",scheduled_at:p.scheduled_at,status:p.status||"scheduled",
