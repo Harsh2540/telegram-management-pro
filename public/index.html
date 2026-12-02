@@ -248,6 +248,115 @@ button.is-loading:before{content:"";position:absolute;left:14px;top:50%;width:14
  .dashboard-view .dashboard-footer{align-items:flex-start;flex-direction:column}
 }
 
+
+/* App-wide readability and spacing system — shared by every workspace page */
+:root{--app-space:20px;--app-radius:18px}
+html{font-size:16px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-size:16px;line-height:1.55}
+button,input,textarea,select{font-size:15px}
+button{min-height:44px;padding:11px 16px;border-radius:12px;transition:background-color .16s ease,color .16s ease,transform .12s ease,box-shadow .16s ease}
+button:hover{filter:brightness(1.06)}
+button:active{transform:translateY(1px);filter:brightness(.9);box-shadow:inset 0 2px 5px #0002}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #20b98188;outline-offset:2px}
+.content{width:100%;max-width:1540px;padding:30px clamp(18px,3vw,38px) calc(112px + env(safe-area-inset-bottom));}
+.view{width:100%;min-width:0}
+.view>.panel,.view>.compose-hero,.view>.reports-hero,.view>.links-hero{margin-bottom:22px}
+.panel{padding:24px;border-radius:var(--app-radius);margin-bottom:20px}
+.panel h3{font-size:19px;line-height:1.3;margin:0 0 18px;letter-spacing:-.25px}
+.muted{font-size:15px;line-height:1.55}
+.hint,.empty{font-size:14px;line-height:1.55}
+.field{gap:8px;margin-bottom:18px}
+.field label{font-size:14px;line-height:1.4;font-weight:700}
+.field input,.field textarea,.field select,.pinbox{min-height:48px;padding:12px 14px;font-size:16px;line-height:1.45;border-radius:12px}
+.field textarea{min-height:120px}
+.row{gap:18px}
+.toolbar{gap:10px}
+.tabs{gap:9px;margin-bottom:20px}
+.tabs button{min-height:42px;padding:10px 16px;font-size:14px}
+.list{gap:12px}
+.post{padding:17px;gap:16px;border-radius:15px;align-items:center}
+.post b{font-size:15px;line-height:1.45}
+.post p{font-size:14px;line-height:1.6;margin:8px 0;overflow-wrap:anywhere}
+.status{font-size:11px;padding:7px 10px;white-space:nowrap}
+.empty{padding:30px 20px}
+.calgrid{gap:7px}
+.calcell{min-height:88px;padding:8px;font-size:13px;border-radius:11px}
+.calcell small{font-size:11px;line-height:1.4}
+.quick{gap:12px}
+.quick button{padding:16px;min-height:76px;font-size:14px}
+.quick button span{font-size:12px;line-height:1.45}
+.compose-hero{margin-bottom:22px}
+.mobile-nav{min-height:68px}
+.mobile-nav button{min-height:56px;transition:background-color .16s ease,color .16s ease,transform .12s ease}
+.mobile-nav button:active{background:#176f50;color:#fff;transform:translateY(1px)}
+/* Consistent, comfortable mobile layout across Dashboard, Create, Posts, Media, AI and settings */
+@media(max-width:900px){
+ .content{padding:22px 20px calc(104px + env(safe-area-inset-bottom))}
+ .view{scroll-margin-top:12px}
+ .view>.panel,.view>.compose-hero{margin-bottom:18px}
+ .panel{padding:21px;border-radius:18px}
+ .panel h3{font-size:18px;margin-bottom:16px}
+ .field{margin-bottom:16px}
+ .field label{font-size:14px}
+ .field input,.field textarea,.field select,.pinbox{min-height:49px;font-size:16px}
+ .field textarea{min-height:116px}
+ .row{gap:14px}
+ .post{padding:16px;gap:13px}
+ .post b{font-size:15px}
+ .post p{font-size:14px}
+ .tabs{gap:8px}
+ .tabs button{font-size:14px}
+ .calcell{min-height:72px}
+}
+@media(max-width:600px){
+ html{font-size:16px}
+ body{font-size:16px;line-height:1.55}
+ .content{padding:19px 16px calc(106px + env(safe-area-inset-bottom))}
+ .top{padding:12px 16px;row-gap:11px}
+ .mobilehead{font-size:15px}
+ .top h1{font-size:15px;max-width:44vw}
+ .topright{gap:9px}
+ .topright button{min-height:43px;padding:10px 8px;font-size:13px;border-radius:12px}
+ .view>.panel,.view>.compose-hero{margin-bottom:16px}
+ .panel{padding:19px;border-radius:18px}
+ .panel h3{font-size:18px;margin-bottom:15px}
+ .muted{font-size:15px}
+ .field{gap:8px;margin-bottom:16px}
+ .field label{font-size:14px}
+ .field input,.field textarea,.field select,.pinbox{min-height:50px;padding:12px 14px;font-size:16px}
+ .field textarea{min-height:116px}
+ .row{grid-template-columns:minmax(0,1fr);gap:0}
+ .toolbar{gap:9px}
+ .toolbar button,.view button{font-size:14px}
+ .post{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:15px}
+ .post b{font-size:15px;line-height:1.5}
+ .post p{font-size:14px;line-height:1.6}
+ .post>div:last-child{display:flex;flex-direction:row!important;align-items:center!important;justify-content:flex-start;flex-wrap:wrap;gap:9px}
+ .post button{min-height:42px;font-size:13px;padding:10px 14px}
+ .status{font-size:11px;padding:7px 10px}
+ .tabs{display:flex;gap:8px;overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px}
+ .tabs button{flex:0 0 auto;min-height:42px;padding:10px 14px;font-size:13px}
+ .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .quick button{min-height:78px;padding:13px;font-size:13px}
+ .quick button span{font-size:11px}
+ .calgrid{gap:4px}
+ .calcell{min-height:62px;padding:5px;font-size:12px}
+ .calcell small{font-size:10px}
+ .empty{padding:24px 14px;font-size:14px}
+ .hint{font-size:13px}
+ .mobile-nav{padding:7px 7px calc(8px + env(safe-area-inset-bottom));min-height:72px}
+ .mobile-nav button{min-height:52px;font-size:21px}
+ .mobile-nav small{font-size:11px}
+}
+@media(max-width:380px){
+ .content{padding-left:13px;padding-right:13px}
+ .panel{padding:16px}
+ .topright{gap:6px}
+ .topright button{font-size:12px;padding:9px 5px}
+ .quick{grid-template-columns:1fr}
+ .quick button{min-height:64px}
+}
+
 </style></head>
 <body>
 <div id="authOverlay" class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="logo">✈</div><div><b>TeleManager Pro</b><small>YOUR PRIVATE WORKSPACE</small></div></div><div class="auth-tabs"><button id="loginTab" class="active" onclick="setAuthMode('login')">Login</button><button id="registerTab" onclick="setAuthMode('register')">Register</button></div><form onsubmit="submitAuth(event)"><h2 id="authHeading">Welcome back</h2><p id="authSub" class="muted">Log in with your mobile number and password.</p><div class="field"><label>Mobile Number (+91)</label><input id="authPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" required></div><div class="field"><label>Password</label><input id="authPassword" type="password" minlength="8" placeholder="At least 8 characters" required></div><div class="field hide" id="confirmPasswordField"><label>Confirm Password</label><input id="authConfirmPassword" type="password" minlength="8" placeholder="Re-enter password"></div><div class="field hide" id="setupKeyField"><label>Initial Owner Setup Key</label><input id="authSetupKey" type="password" autocomplete="off" placeholder="Provided by app owner"></div><button id="authSubmit" class="auth-submit" type="submit">Login securely</button></form><p class="auth-foot">No OTP or SMS charges. Mobile number format is checked, not phone ownership.</p></div></div>
