@@ -292,8 +292,11 @@ app.post("/api/posts/bulk",async(req,res)=>{
   if(rows.some(p=>!p.channel_id || !p.scheduled_at || (!p.message && !p.media_url))) throw Error("Every post needs a channel, schedule time and message or media.");
   const now=Date.now();
   if(rows.some(p=>!Number.isFinite(Date.parse(p.scheduled_at)) || Date.parse(p.scheduled_at)<now+10000)) throw Error("Every bulk schedule time must be at least 10 seconds in the future. Check the dates, times and timezone.");
-  const uniqueRows=[];
+  const uniqueRows=[],seen=new Set();
   for(const p of rows){
+   const signature=JSON.stringify([p.channel_id,p.scheduled_at,p.message,p.status]);
+   if(seen.has(signature))continue;
+   seen.add(signature);
    const found=await db("posts",supabase.from("posts").select("id").eq("owner_id",req.user.id).eq("channel_id",p.channel_id).eq("scheduled_at",p.scheduled_at).eq("message",p.message).eq("status",p.status).limit(1));
    if(!found.length)uniqueRows.push(p);
   }
