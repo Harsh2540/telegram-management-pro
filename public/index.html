@@ -254,6 +254,32 @@ button.danger{background:#fff0f0;color:#d64b4b}
  .mobile-nav small{font-size:11px}
 }
 
+
+/* Restore natural vertical touch scrolling on phones */
+@media(max-width:900px){
+ html,body{
+  height:auto!important;
+  min-height:100%!important;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  overscroll-behavior-y:auto!important;
+  touch-action:pan-y!important;
+ }
+ body{position:relative!important}
+ .app,.main{
+  height:auto!important;
+  min-height:100dvh;
+  overflow-y:visible!important;
+  touch-action:pan-y!important;
+ }
+ .content,.view{
+  height:auto!important;
+  overflow:visible!important;
+  touch-action:pan-y!important;
+ }
+ .mobile-nav{position:fixed;bottom:0;left:0;right:0}
+}
+
 </style><style>
 .auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 15% 12%,rgba(26,183,125,.18),transparent 34%),linear-gradient(145deg,#0b1110,#15201b 60%,#090e0c);overflow:auto;color:#edf8f2}
 .auth-card{width:min(100%,440px);padding:30px;border:1px solid #2b4438;border-radius:24px;background:#111c17;box-shadow:0 24px 80px #0008}
