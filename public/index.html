@@ -508,11 +508,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 
 
 /* Mobile viewport fit fix: remove side gaps and prevent horizontal overflow */
-html,body{width:100%;max-width:100%;min-width:0;margin:0;overflow-x:hidden}
+html,body{width:100%;max-width:100%;min-width:0;margin:0}
 *,*::before,*::after{box-sizing:border-box}
-.app{width:100%;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr)}
+.app{width:100%;max-width:100%;min-width:0;grid-template-columns:260px minmax(0,1fr)}
 .main,.content,.view{width:100%;max-width:100%;min-width:0;margin-left:0;margin-right:0}
-.main{overflow-x:clip}
+.main{min-width:0}
 .content{padding-left:clamp(14px,3vw,30px);padding-right:clamp(14px,3vw,30px)}
 .view>*{min-width:0;max-width:100%}
 .panel,.stat,.compose-hero,.dashboard-post,.post,.media-card{min-width:0;max-width:100%}
@@ -524,9 +524,9 @@ html,body{width:100%;max-width:100%;min-width:0;margin:0;overflow-x:hidden}
 .post p,.dashboard-post p,.hint,.muted{overflow-wrap:anywhere;word-break:normal}
 img,video,canvas,iframe{max-width:100%}
 @media(max-width:900px){
- html,body,.app,.main{width:100vw;max-width:100vw;overflow-x:hidden}
- .app{display:block}
- .main{display:block}
+ html,body{width:100%;max-width:100%;overflow-x:clip;overflow-y:visible}
+ .app{display:block;min-height:100vh;height:auto}
+ .main{display:block;min-height:0;height:auto;overflow:visible}
  .top,.content{width:100%;max-width:100%}
  .content{padding-left:16px;padding-right:16px}
  .view{width:100%;max-width:100%;margin:0}
@@ -559,6 +559,19 @@ img,video,canvas,iframe{max-width:100%}
  .media-library-grid{grid-template-columns:minmax(0,1fr)}
 }
 
+/* Stable page scrolling and responsive shell */
+@media(max-width:900px){
+ body{position:relative!important;height:auto!important;min-height:100%;overflow-x:clip!important;overflow-y:visible!important;touch-action:pan-y!important;overscroll-behavior-y:auto!important}
+ .app,.main,.content,.view{height:auto!important;min-height:0;overflow:visible!important}
+ .app{min-height:100vh!important}
+ .content{padding-bottom:calc(112px + env(safe-area-inset-bottom))!important}
+ .mobile-nav{position:fixed!important;bottom:0!important;left:0!important;right:0!important}
+}
+@media(min-width:901px){
+ .app{grid-template-columns:260px minmax(0,1fr)!important}
+ .side{display:flex!important}
+ .mobile-nav{display:none!important}
+}
 </style></head>
 <body>
 <div id="authOverlay" class="auth-screen"><div class="auth-card"><div class="auth-brand"><div class="logo">✈</div><div><b>TeleManager Pro</b><small>YOUR PRIVATE WORKSPACE</small></div></div><div class="auth-tabs"><button id="loginTab" class="active" onclick="setAuthMode('login')">Login</button><button id="registerTab" onclick="setAuthMode('register')">Register</button></div><form onsubmit="submitAuth(event)"><h2 id="authHeading">Welcome back</h2><p id="authSub" class="muted">Log in with your mobile number and password.</p><div class="field"><label>Mobile Number (+91)</label><input id="authPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" placeholder="10-digit mobile number" required></div><div class="field"><label>Password</label><input id="authPassword" type="password" minlength="8" placeholder="At least 8 characters" required></div><div class="field hide" id="confirmPasswordField"><label>Confirm Password</label><input id="authConfirmPassword" type="password" minlength="8" placeholder="Re-enter password"></div><div class="field hide" id="setupKeyField"><label>Initial Owner Setup Key</label><input id="authSetupKey" type="password" autocomplete="off" placeholder="Provided by app owner"></div><button id="authSubmit" class="auth-submit" type="submit">Login securely</button></form><p class="auth-foot">No OTP or SMS charges. Mobile number format is checked, not phone ownership.</p></div></div>
