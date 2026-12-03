@@ -552,7 +552,7 @@ app.listen(PORT,async()=>{
  console.log(`Telegram Management Pro running on ${PORT}`);
  if(process.env.TELEGRAM_CONTROL_BOT_TOKEN && process.env.RENDER_EXTERNAL_URL){
   try{
-   await controlTelegram("setWebhook",{url:process.env.RENDER_EXTERNAL_URL.replace(/\\/$/,"")+"/telegram-control-webhook",allowed_updates:["message","callback_query"]});
+   await controlTelegram("setWebhook",{url:process.env.RENDER_EXTERNAL_URL.replace(/\/$/,"")+"/telegram-control-webhook",allowed_updates:["message","callback_query"]});
    console.log("Telegram control bot webhook enabled");
   }catch(e){console.error("Control bot webhook setup failed:",e.message);}
  }
