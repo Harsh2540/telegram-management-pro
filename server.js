@@ -124,6 +124,69 @@ async function telegram(channel, method, body) {
   if(!j.ok) throw new Error(j.description || "Telegram API error");
   return j.result;
 }
+async function controlTelegram(method, body) {
+  const token=process.env.TELEGRAM_CONTROL_BOT_TOKEN;
+  if(!token) throw new Error("Control bot is not configured.");
+  const r=await fetch(`https://api.telegram.org/bot${token}/${method}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json(); if(!j.ok) throw new Error(j.description||"Telegram control bot error"); return j.result;
+}
+let controlUpdateOffset=0, controlPollBusy=false;
+async function handleControlUpdate(update) {
+  const msg=update.message;
+  if(msg?.text?.startsWith("/start ")) {
+    const code=msg.text.trim().split(/\s+/)[1];
+    if(msg.chat?.type!=="private") return controlTelegram("sendMessage",{chat_id:msg.chat.id,text:"Please connect me in a private chat."});
+    const row=await db("telegram_control_codes",supabase.from("telegram_control_codes").select("owner_id,expires_at").eq("code",code).gt("expires_at",new Date().toISOString()).maybeSingle());
+    if(!row) return controlTelegram("sendMessage",{chat_id:msg.chat.id,text:"This connection link is invalid or expired. Generate a new link from TeleManager Pro."});
+    const {error}=await supabase.from("telegram_control_links").upsert({owner_id:row.owner_id,telegram_user_id:String(msg.from.id),chat_id:String(msg.chat.id),linked_at:new Date().toISOString()},{onConflict:"owner_id"});
+    if(error) throw error;
+    await supabase.from("telegram_control_codes").delete().eq("code",code);
+    return controlTelegram("sendMessage",{chat_id:msg.chat.id,text:"✅ TeleManager Pro connected! I will alert you before each scheduled post. Use STOP to hold that post, then RESUME to send it immediately."});
+  }
+  const q=update.callback_query;
+  if(q?.data && /^(stop|resume):[0-9a-f-]{36}$/i.test(q.data)) {
+    const [action,id]=q.data.split(":");
+    const linked=await db("telegram_control_links",supabase.from("telegram_control_links").select("owner_id").eq("telegram_user_id",String(q.from.id)).maybeSingle());
+    if(!linked) return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Connect your account first.",show_alert:true});
+    const post=await db("posts",supabase.from("posts").select("id,status,delivery_paused,owner_id").eq("id",id).eq("owner_id",linked.owner_id).maybeSingle());
+    if(!post || !["scheduled","processing"].includes(post.status)) return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"This post is no longer waiting to be sent.",show_alert:true});
+    if(action==="stop") {
+      const {error}=await supabase.from("posts").update({delivery_paused:true,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("status","scheduled");
+      if(error) throw error;
+      await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Post stopped"});
+      return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏸️ POST STOPPED\n\nThis scheduled post is on hold. Press RESUME when you are ready to send it.",reply_markup:{inline_keyboard:[[{text:"▶️ RESUME — SEND NOW",callback_data:"resume:"+id}]]}});
+    }
+    const {error}=await supabase.from("posts").update({delivery_paused:false,scheduled_at:new Date().toISOString(),status:"scheduled",processing_started_at:null,error:null,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("delivery_paused",true);
+    if(error) throw error;
+    await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Resumed — sending now"});
+    return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nThe post has been released and will be sent now."});
+  }
+}
+async function pollControlBot() {
+  if(controlPollBusy || !process.env.TELEGRAM_CONTROL_BOT_TOKEN) return;
+  controlPollBusy=true;
+  try {
+    const updates=await controlTelegram("getUpdates",{offset:controlUpdateOffset,timeout:0,allowed_updates:["message","callback_query"]});
+    for(const u of updates||[]) { controlUpdateOffset=u.update_id+1; try{await handleControlUpdate(u);}catch(e){console.error("Control bot update:",e.message);} }
+  } catch(e) { console.error("Control bot polling:",e.message); }
+  finally { controlPollBusy=false; }
+}
+async function alertUpcomingPosts() {
+  if(!process.env.TELEGRAM_CONTROL_BOT_TOKEN) return;
+  const now=Date.now(), horizon=new Date(now+60000).toISOString();
+  const rows=await db("posts",supabase.from("posts").select("id,owner_id,message,scheduled_at,channel_id").eq("status","scheduled").eq("delivery_paused",false).is("control_alerted_at",null).lte("scheduled_at",horizon).gt("scheduled_at",new Date(now-15000).toISOString()).limit(30));
+  for(const p of rows) {
+    const link=await db("telegram_control_links",supabase.from("telegram_control_links").select("chat_id").eq("owner_id",p.owner_id).maybeSingle());
+    if(!link) continue;
+    const when=new Date(p.scheduled_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});
+    const preview=String(p.message||"Media post").slice(0,700);
+    try {
+      await controlTelegram("sendMessage",{chat_id:link.chat_id,text:"⏰ UPCOMING SCHEDULED POST\n\nTime: "+when+" (IST)\n\n"+preview+"\n\nIf you need to chat manually, press STOP before it sends.",reply_markup:{inline_keyboard:[[{text:"⏸️ STOP THIS POST",callback_data:"stop:"+p.id}]]}});
+      await supabase.from("posts").update({control_alerted_at:new Date().toISOString()}).eq("id",p.id).is("control_alerted_at",null);
+    } catch(e) { console.error("Upcoming post alert:",e.message); }
+  }
+}
+
 async function getChannel(id, ownerId) {
   return db("channels",supabase.from("channels").select("*").eq("id",id).eq("owner_id",ownerId).single());
 }
@@ -342,6 +405,15 @@ app.post("/api/posts/:id/retry",async(req,res)=>{
   res.json(row);
  } catch(e){fail(res,e);}
 });
+app.post("/api/control/telegram-link",async(req,res)=>{
+ try {
+  if(!process.env.TELEGRAM_CONTROL_BOT_TOKEN) throw Error("Set TELEGRAM_CONTROL_BOT_TOKEN in Render first.");
+  const code=crypto.randomBytes(18).toString("hex");
+  await db("telegram_control_codes",supabase.from("telegram_control_codes").insert({code,owner_id:req.user.id,expires_at:new Date(Date.now()+10*60*1000).toISOString()}));
+  const me=await controlTelegram("getMe",{});
+  res.json({url:`https://t.me/${me.username}?start=${code}`,expires_in_minutes:10});
+ } catch(e){fail(res,e);}
+});
 app.post("/api/control/pause",async(req,res)=>{
  try { await db("settings",supabase.from("settings").upsert({key:"paused:"+req.user.id,value:req.body.paused?"true":"false"})); res.json({ok:true,paused:!!req.body.paused}); } catch(e){fail(res,e);}
 });
@@ -410,6 +482,7 @@ async function tick(){
   if(recoverError) throw recoverError;
 
   // claim_due_posts() is an atomic Postgres function installed by the SQL migration.
+  await alertUpcomingPosts();
   const due=await db("posts",supabase.rpc("claim_due_posts",{p_now:now.toISOString(),p_limit:10}));
   for(const p of due){
    try {
@@ -476,4 +549,5 @@ async function tick(){
 // Run once at boot, then poll frequently. The DB, not process memory, is the source of truth.
 tick();
 setInterval(tick,5000);
+setInterval(pollControlBot,1500);
 app.listen(PORT,()=>console.log(`Telegram Management Pro running on ${PORT}`));
