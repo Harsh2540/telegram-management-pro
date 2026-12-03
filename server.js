@@ -145,24 +145,31 @@ async function handleControlUpdate(update) {
   const q=update.callback_query;
   if(q?.data && /^(stop|resume):[0-9a-f-]{36}$/i.test(q.data)) {
     const [action,id]=q.data.split(":");
-    const linked=await db("telegram_control_links",supabase.from("telegram_control_links").select("owner_id").eq("telegram_user_id",String(q.from.id)).maybeSingle());
-    if(!linked) return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Connect your account first.",show_alert:true});
-    const post=await db("posts",supabase.from("posts").select("id,status,delivery_paused,owner_id").eq("id",id).eq("owner_id",linked.owner_id).maybeSingle());
-    if(!post || post.status!=="scheduled") return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"This post is no longer waiting to be sent. Please use STOP from the alert before its scheduled time.",show_alert:true});
+    // Acknowledge the tap before any database work so Telegram responds immediately.
+    await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:action==="stop"?"Stopping this post…":"Sending this post now…"});
+    const chat_id=q.message.chat.id,message_id=q.message.message_id;
+    // Show immediate feedback while the database operation is running.
+    await controlTelegram("editMessageText",{chat_id,message_id,text:action==="stop"?"⏳ STOPPING POST…":"⏳ RESUMING POST — SENDING NOW…"});
+    // These independent lookups run concurrently to avoid two serial database round trips.
+    const [linked,post]=await Promise.all([
+      db("telegram_control_links",supabase.from("telegram_control_links").select("owner_id").eq("telegram_user_id",String(q.from.id)).maybeSingle()),
+      db("posts",supabase.from("posts").select("id,status,delivery_paused,owner_id").eq("id",id).maybeSingle())
+    ]);
+    if(!linked || !post || post.owner_id!==linked.owner_id || post.status!=="scheduled") {
+      return controlTelegram("editMessageText",{chat_id,message_id,text:"⚠️ This post is no longer waiting to be sent. Please use STOP from the alert before its scheduled time."});
+    }
     if(action==="stop") {
-      await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Stopping post…"});
       const {data,error}=await supabase.from("posts").update({delivery_paused:true,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("status","scheduled").select("id").maybeSingle();
       if(error) throw error;
-      if(!data) return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚠️ This post has already started sending and can no longer be stopped."});
-      return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏸️ POST STOPPED\n\nThis scheduled post is on hold. Press RESUME when you are ready to send it.",reply_markup:{inline_keyboard:[[{text:"▶️ RESUME — SEND NOW",callback_data:"resume:"+id}]]}});
+      if(!data) return controlTelegram("editMessageText",{chat_id,message_id,text:"⚠️ This post has already started sending and can no longer be stopped."});
+      return controlTelegram("editMessageText",{chat_id,message_id,text:"⏸️ POST STOPPED\n\nThis scheduled post is on hold. Press RESUME when you are ready to send it.",reply_markup:{inline_keyboard:[[{text:"▶️ RESUME — SEND NOW",callback_data:"resume:"+id}]]}});
     }
-    await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Sending post now…"});
+    if(!post.delivery_paused) return controlTelegram("editMessageText",{chat_id,message_id,text:"This post is not on hold anymore."});
     const {data,error}=await supabase.from("posts").update({delivery_paused:false,scheduled_at:new Date().toISOString(),status:"scheduled",processing_started_at:null,error:null,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("delivery_paused",true).select("id").maybeSingle();
     if(error) throw error;
-    if(!data) return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"This post is not on hold anymore."});
-    await controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nSending to your channel now…"});
+    if(!data) return controlTelegram("editMessageText",{chat_id,message_id,text:"This post is not on hold anymore."});
     await tick();
-    return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nThe post has been released for immediate delivery."});
+    return controlTelegram("editMessageText",{chat_id,message_id,text:"▶️ POST RESUMED\n\nThe post has been released for immediate delivery."});
   }
 }
 async function alertUpcomingPosts() {
