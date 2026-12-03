@@ -149,7 +149,7 @@ async function handleControlUpdate(update) {
     const linked=await db("telegram_control_links",supabase.from("telegram_control_links").select("owner_id").eq("telegram_user_id",String(q.from.id)).maybeSingle());
     if(!linked) return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Connect your account first.",show_alert:true});
     const post=await db("posts",supabase.from("posts").select("id,status,delivery_paused,owner_id").eq("id",id).eq("owner_id",linked.owner_id).maybeSingle());
-    if(!post || !["scheduled","processing"].includes(post.status)) return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"This post is no longer waiting to be sent.",show_alert:true});
+    if(!post || post.status!=="scheduled") return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"This post is no longer waiting to be sent. Please use STOP from the alert before its scheduled time.",show_alert:true});
     if(action==="stop") {
       const {error}=await supabase.from("posts").update({delivery_paused:true,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("status","scheduled");
       if(error) throw error;
