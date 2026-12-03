@@ -392,6 +392,7 @@ app.patch("/api/posts/:id",async(req,res)=>{
   const patch={updated_at:new Date().toISOString()};
   if(req.body.channel_id) await assertOwnedChannel(req.body.channel_id,req.user.id);
   for(const k of allowed) if(req.body[k]!==undefined) patch[k]=req.body[k];
+  if(req.body.scheduled_at!==undefined){patch.control_alerted_at=null;patch.delivery_paused=false;}
   const row=await db("posts",supabase.from("posts").update(patch).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
@@ -401,7 +402,7 @@ app.delete("/api/posts/:id",async(req,res)=>{
 });
 app.post("/api/posts/:id/retry",async(req,res)=>{
  try {
-  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
+  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,delivery_paused:false,control_alerted_at:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
@@ -533,7 +534,7 @@ async function tick(){
      const next=new Date(p.scheduled_at);
      do { next.setUTCDate(next.getUTCDate()+1); }
      while(p.repeat_rule==="weekly" && p.repeat_days?.length && !p.repeat_days.includes(String(next.getUTCDay())));
-     const {error}=await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:messageId,status:"scheduled",error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
+     const {error}=await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:messageId,status:"scheduled",delivery_paused:false,control_alerted_at:null,error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
      if(error) throw error;
     } else {
      const {error}=await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:messageId,error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
@@ -549,5 +550,6 @@ async function tick(){
 // Run once at boot, then poll frequently. The DB, not process memory, is the source of truth.
 tick();
 setInterval(tick,5000);
+if(process.env.TELEGRAM_CONTROL_BOT_TOKEN) controlTelegram("deleteWebhook",{drop_pending_updates:false}).catch(e=>console.error("Control bot webhook reset:",e.message));
 setInterval(pollControlBot,1500);
 app.listen(PORT,()=>console.log(`Telegram Management Pro running on ${PORT}`));
