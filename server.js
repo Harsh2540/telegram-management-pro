@@ -130,7 +130,6 @@ async function controlTelegram(method, body) {
   const r=await fetch(`https://api.telegram.org/bot${token}/${method}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const j=await r.json(); if(!j.ok) throw new Error(j.description||"Telegram control bot error"); return j.result;
 }
-let controlUpdateOffset=0, controlPollBusy=false;
 async function handleControlUpdate(update) {
   const msg=update.message;
   if(msg?.text?.startsWith("/start ")) {
@@ -151,25 +150,20 @@ async function handleControlUpdate(update) {
     const post=await db("posts",supabase.from("posts").select("id,status,delivery_paused,owner_id").eq("id",id).eq("owner_id",linked.owner_id).maybeSingle());
     if(!post || post.status!=="scheduled") return controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"This post is no longer waiting to be sent. Please use STOP from the alert before its scheduled time.",show_alert:true});
     if(action==="stop") {
-      const {error}=await supabase.from("posts").update({delivery_paused:true,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("status","scheduled");
+      await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Stopping post…"});
+      const {data,error}=await supabase.from("posts").update({delivery_paused:true,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("status","scheduled").select("id").maybeSingle();
       if(error) throw error;
-      await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Post stopped"});
+      if(!data) return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚠️ This post has already started sending and can no longer be stopped."});
       return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏸️ POST STOPPED\n\nThis scheduled post is on hold. Press RESUME when you are ready to send it.",reply_markup:{inline_keyboard:[[{text:"▶️ RESUME — SEND NOW",callback_data:"resume:"+id}]]}});
     }
-    const {error}=await supabase.from("posts").update({delivery_paused:false,scheduled_at:new Date().toISOString(),status:"scheduled",processing_started_at:null,error:null,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("delivery_paused",true);
+    await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Sending post now…"});
+    const {data,error}=await supabase.from("posts").update({delivery_paused:false,scheduled_at:new Date().toISOString(),status:"scheduled",processing_started_at:null,error:null,updated_at:new Date().toISOString()}).eq("id",id).eq("owner_id",linked.owner_id).eq("delivery_paused",true).select("id").maybeSingle();
     if(error) throw error;
-    await controlTelegram("answerCallbackQuery",{callback_query_id:q.id,text:"Resumed — sending now"});
-    return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nThe post has been released and will be sent now."});
+    if(!data) return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"This post is not on hold anymore."});
+    await controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nSending to your channel now…"});
+    await tick();
+    return controlTelegram("editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"▶️ POST RESUMED\n\nThe post has been released for immediate delivery."});
   }
-}
-async function pollControlBot() {
-  if(controlPollBusy || !process.env.TELEGRAM_CONTROL_BOT_TOKEN) return;
-  controlPollBusy=true;
-  try {
-    const updates=await controlTelegram("getUpdates",{offset:controlUpdateOffset,timeout:0,allowed_updates:["message","callback_query"]});
-    for(const u of updates||[]) { controlUpdateOffset=u.update_id+1; try{await handleControlUpdate(u);}catch(e){console.error("Control bot update:",e.message);} }
-  } catch(e) { console.error("Control bot polling:",e.message); }
-  finally { controlPollBusy=false; }
 }
 async function alertUpcomingPosts() {
   if(!process.env.TELEGRAM_CONTROL_BOT_TOKEN) return;
@@ -550,6 +544,16 @@ async function tick(){
 // Run once at boot, then poll frequently. The DB, not process memory, is the source of truth.
 tick();
 setInterval(tick,5000);
-if(process.env.TELEGRAM_CONTROL_BOT_TOKEN) controlTelegram("deleteWebhook",{drop_pending_updates:false}).catch(e=>console.error("Control bot webhook reset:",e.message));
-setInterval(pollControlBot,1500);
-app.listen(PORT,()=>console.log(`Telegram Management Pro running on ${PORT}`));
+app.post("/telegram-control-webhook",(req,res)=>{
+ res.sendStatus(200);
+ handleControlUpdate(req.body).catch(e=>console.error("Control bot webhook:",e.message));
+});
+app.listen(PORT,async()=>{
+ console.log(`Telegram Management Pro running on ${PORT}`);
+ if(process.env.TELEGRAM_CONTROL_BOT_TOKEN && process.env.RENDER_EXTERNAL_URL){
+  try{
+   await controlTelegram("setWebhook",{url:process.env.RENDER_EXTERNAL_URL.replace(/\\/$/,"")+"/telegram-control-webhook",allowed_updates:["message","callback_query"]});
+   console.log("Telegram control bot webhook enabled");
+  }catch(e){console.error("Control bot webhook setup failed:",e.message);}
+ }
+});
