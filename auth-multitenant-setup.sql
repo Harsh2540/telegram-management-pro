@@ -140,3 +140,59 @@ revoke all on function public.claim_due_posts(timestamptz, integer) from public;
 revoke all on function public.claim_due_posts(timestamptz, integer) from anon;
 revoke all on function public.claim_due_posts(timestamptz, integer) from authenticated;
 grant execute on function public.claim_due_posts(timestamptz, integer) to service_role;
+
+
+-- Telegram private-chat controls for individual scheduled posts.
+alter table public.posts add column if not exists delivery_paused boolean not null default false;
+alter table public.posts add column if not exists control_alerted_at timestamptz;
+create index if not exists posts_upcoming_control_alert_idx
+  on public.posts(status, scheduled_at)
+  where status = 'scheduled' and control_alerted_at is null;
+
+create table if not exists public.telegram_control_links (
+  owner_id uuid primary key references public.app_users(id) on delete cascade,
+  telegram_user_id text not null unique,
+  chat_id text not null,
+  linked_at timestamptz not null default now()
+);
+create table if not exists public.telegram_control_codes (
+  code text primary key,
+  owner_id uuid not null references public.app_users(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists telegram_control_codes_expiry_idx
+  on public.telegram_control_codes(expires_at);
+
+-- A stopped post stays scheduled but cannot be claimed by the delivery worker.
+create or replace function public.claim_due_posts(p_now timestamptz, p_limit integer default 10)
+returns setof public.posts
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+ return query
+ with due as (
+   select id
+   from public.posts
+   where status = 'scheduled'
+     and coalesce(delivery_paused,false) = false
+     and scheduled_at <= p_now
+   order by scheduled_at asc
+   limit greatest(1, least(coalesce(p_limit,10),100))
+   for update skip locked
+ )
+ update public.posts p
+ set status = 'processing',
+     processing_started_at = p_now,
+     updated_at = p_now
+ from due
+ where p.id = due.id
+ returning p.*;
+end;
+$$;
+revoke all on function public.claim_due_posts(timestamptz, integer) from public;
+revoke all on function public.claim_due_posts(timestamptz, integer) from anon;
+revoke all on function public.claim_due_posts(timestamptz, integer) from authenticated;
+grant execute on function public.claim_due_posts(timestamptz, integer) to service_role;
