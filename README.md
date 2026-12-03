@@ -17,3 +17,17 @@
 6. Other accounts will have separate owner-scoped records.
 
 Password recovery by mobile is not included because it requires SMS/OTP. Keep the password safe.
+
+
+## Telegram per-post STOP / RESUME controls
+
+This feature uses a separate private Telegram control bot. It does not change the channel-publishing bots already connected in TeleManager Pro.
+
+1. Create a new bot with **@BotFather**. Do not reuse a channel publishing bot.
+2. In Render, add the environment variable `TELEGRAM_CONTROL_BOT_TOKEN` with the new bot token. Keep it server-side; never put it in the browser or commit it.
+3. Run the updated `auth-multitenant-setup.sql` migration in Supabase SQL Editor. It is safe to re-run and adds the per-post hold and Telegram linking tables.
+4. Deploy this branch to Render.
+5. Log in to TeleManager Pro, open **Channels**, and select **Connect Telegram control bot**. Telegram opens the bot chat; press **Start** to link your account.
+6. Before each scheduled post (within about one minute of its scheduled time), the bot sends a private alert with **STOP THIS POST**. If you do nothing, the post sends at its original scheduled time. STOP holds only that post. RESUME releases it for immediate delivery.
+
+The control bot uses Telegram long polling and removes any webhook configured on that dedicated control bot. Do not use the same bot token for another webhook integration. The channel publishing bots remain unchanged.
