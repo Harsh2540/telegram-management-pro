@@ -403,7 +403,7 @@ app.delete("/api/posts/:id",async(req,res)=>{
 });
 app.post("/api/posts/:id/retry",async(req,res)=>{
  try {
-  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,delivery_paused:false,control_alerted_at:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
+  const row=await db("posts",supabase.from("posts").update({status:"scheduled",error:null,retry_count:0,next_retry_at:null,delivery_paused:false,control_alerted_at:null,scheduled_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",req.params.id).eq("owner_id",req.user.id).select("*").single());
   res.json(row);
  } catch(e){fail(res,e);}
 });
@@ -477,9 +477,9 @@ async function tick(){
   // Recover jobs left in processing if the process died during a send.
   // A long in-flight send could theoretically be retried; Telegram does not
   // provide an idempotency key for sendMessage/sendMediaGroup.
-  const staleBefore=new Date(Date.now()-20*60*1000).toISOString();
+  const staleBefore=new Date(Date.now()-5*60*1000).toISOString();
   const {error:recoverError}=await supabase.from("posts")
-   .update({status:"scheduled",processing_started_at:null,error:"Recovered after an interrupted scheduler run.",updated_at:now.toISOString()})
+   .update({status:"scheduled",processing_started_at:null,next_retry_at:new Date(Date.now()+60000).toISOString(),error:"Recovered after an interrupted scheduler run. Will retry automatically.",updated_at:now.toISOString()})
    .eq("status","processing").lt("processing_started_at",staleBefore);
   if(recoverError) throw recoverError;
 
@@ -535,14 +535,35 @@ async function tick(){
      const next=new Date(p.scheduled_at);
      do { next.setUTCDate(next.getUTCDate()+1); }
      while(p.repeat_rule==="weekly" && p.repeat_days?.length && !p.repeat_days.includes(String(next.getUTCDay())));
-     const {error}=await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:messageId,status:"scheduled",delivery_paused:false,control_alerted_at:null,error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
+     const {error}=await supabase.from("posts").update({scheduled_at:next.toISOString(),last_sent_at:sentAt,last_message_id:messageId,status:"scheduled",delivery_paused:false,control_alerted_at:null,error:null,retry_count:0,next_retry_at:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
      if(error) throw error;
     } else {
-     const {error}=await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:messageId,error:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
+     const {error}=await supabase.from("posts").update({status:"sent",sent_at:sentAt,last_message_id:messageId,error:null,retry_count:0,next_retry_at:null,processing_started_at:null,updated_at:sentAt}).eq("id",p.id);
      if(error) throw error;
     }
    } catch(e) {
-    await supabase.from("posts").update({status:"failed",error:e.message,processing_started_at:null,updated_at:new Date().toISOString()}).eq("id",p.id);
+    const attempts=Number(p.retry_count||0)+1;
+    const failedAt=new Date();
+    const permanent=/bot was blocked|chat not found|not enough rights|administrator rights|chat_write_forbidden|bot_kicked/i.test(String(e.message||""));
+    const exhausted=permanent || attempts>=3;
+    const retryDelayMs=[60000,180000,600000][Math.min(attempts-1,2)];
+    const retryAt=new Date(failedAt.getTime()+retryDelayMs).toISOString();
+    const update={
+     status:exhausted?"failed":"scheduled",
+     retry_count:attempts,
+     next_retry_at:exhausted?null:retryAt,
+     error:(exhausted?"Delivery failed after "+attempts+" attempt(s): ":"Temporary delivery error. Automatic retry "+attempts+"/3 at "+retryAt+": ")+String(e.message||"Unknown error").slice(0,1500),
+     processing_started_at:null,
+     updated_at:failedAt.toISOString()
+    };
+    const {error:retrySaveError}=await supabase.from("posts").update(update).eq("id",p.id);
+    if(retrySaveError) console.error("Could not save retry state for post "+p.id+":",retrySaveError.message);
+    else if(exhausted && process.env.TELEGRAM_CONTROL_BOT_TOKEN) {
+     try {
+      const link=await db("telegram_control_links",supabase.from("telegram_control_links").select("chat_id").eq("owner_id",p.owner_id).maybeSingle());
+      if(link) await controlTelegram("sendMessage",{chat_id:link.chat_id,text:"SCHEDULED POST FAILED\n\nPost ID: "+p.id+"\nAttempts: "+attempts+"\nError: "+String(e.message||"Unknown error").slice(0,700)+"\n\nPlease check the channel bot permissions and connection."});
+     } catch(alertError) { console.error("Retry failure alert:",alertError.message); }
+    }
    }
   }
  } catch(e){ console.error("Scheduler error:",e.message); }
