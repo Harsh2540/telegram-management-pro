@@ -852,4 +852,22 @@ html,body{max-width:100%;overflow-x:clip}
  .content{padding-top:8px!important}
  #scheduled.view{margin-top:0!important}
 }
+</style><style id="global-content-top-gap-fix">
+/* Shared app-shell spacing fix: all pages start directly below the sticky header */
+main.main{display:block!important;min-height:0}
+main.main>.content{
+ display:block!important;
+ margin:0 auto!important;
+ padding-top:0!important;
+ align-self:start!important;
+ justify-self:stretch!important;
+}
+main.main>.content>.view{
+ margin-top:0!important;
+ padding-top:0!important;
+}
+@media(max-width:900px){
+ main.main>.content{padding-top:0!important}
+ main.main>.content>.view{margin-top:0!important;padding-top:0!important}
+}
 </style></body></html>
