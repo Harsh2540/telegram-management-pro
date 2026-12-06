@@ -870,4 +870,40 @@ main.main>.content>.view{
  main.main>.content{padding-top:0!important}
  main.main>.content>.view{margin-top:0!important;padding-top:0!important}
 }
+</style><style id="app-shell-header-flow-fix">
+/* Definitive shared app-shell flow: header first, page content immediately after it */
+html,body{margin:0!important}
+.app{align-items:stretch!important}
+main.main{
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:stretch!important;
+ justify-content:flex-start!important;
+ min-height:100vh;
+ min-height:100dvh;
+ height:auto!important;
+}
+main.main>.top{
+ position:sticky;
+ top:0;
+ flex:0 0 auto!important;
+ margin:0!important;
+}
+main.main>.content{
+ display:block!important;
+ flex:1 0 auto!important;
+ width:100%!important;
+ max-width:none!important;
+ box-sizing:border-box!important;
+ margin:0!important;
+ margin-block-start:0!important;
+ padding-block-start:0!important;
+ align-self:stretch!important;
+ transform:none!important;
+}
+main.main>.content>.view{
+ margin-block-start:0!important;
+ padding-block-start:0!important;
+ transform:none!important;
+}
 </style></body></html>
