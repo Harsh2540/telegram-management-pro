@@ -827,4 +827,20 @@ button.danger{background:#fff0ef;color:#bd4c4c;border:1px solid #f7dedd}
  #scheduled .scheduled-actions button{font-size:11px}
  .mobile-nav button small{font-size:8px!important}
 }
+</style><style id="scheduled-page-spacing-overflow-fix">
+/* Remove excess blank space above Scheduled Posts and prevent stray horizontal overflow */
+html,body{max-width:100%;overflow-x:clip}
+.app,.main{min-width:0;max-width:100%;overflow-x:clip}
+.content{padding-top:16px!important}
+#scheduled.view{margin:0!important;padding-top:0!important}
+#scheduled.view>.compose-hero{margin-top:0!important}
+@media(max-width:900px){
+ .content{padding-top:12px!important}
+ #scheduled.view{margin:0!important;padding-top:0!important}
+ #scheduled.view>.compose-hero{margin-top:0!important}
+}
+@media(min-width:901px){
+ .content{padding-top:16px!important}
+ #scheduled.view{margin:0!important;padding-top:0!important}
+}
 </style></body></html>
