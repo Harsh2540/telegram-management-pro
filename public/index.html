@@ -601,7 +601,7 @@ img,video,canvas,iframe{max-width:100%}
 <section id="links" class="view hide"><div class="compose-hero"><div><span class="eyebrow">CAMPAIGN ANALYTICS</span><h2>Link Tracker</h2><p>Create trackable links and measure clicks from Telegram posts.</p></div><div class="hero-mark">↗</div></div><div class="panel"><h3>Create tracking link</h3><div class="field"><label>Campaign name</label><input id="linkTitle" placeholder="Example: November Telegram promo"/></div><div class="field"><label>Original destination URL</label><input id="linkDestination" type="url" placeholder="https://example.com or https://t.me/yourchannel"/></div><button onclick="createTrackingLink()">Create Tracking Link</button><p class="hint">Share the generated tracking URL in your Telegram post. Clicks are counted only when people open that tracking URL, not when they click the original untracked URL.</p></div><div class="panel"><div class="toolbar" style="justify-content:space-between"><h3>Campaign performance</h3><button class="secondary" onclick="loadLinks()">↻ Refresh</button></div><div id="linkList" class="list"><div class="empty">No tracking links yet.</div></div></div></section>
 <section id="reports" class="view hide"><div class="panel"><h3>Reports & data protection</h3><p class="muted">Your posts, channels and templates are stored in Supabase, not on the Render local filesystem.</p><div class="toolbar"><button onclick="backup()">⇩ Download JSON backup</button><label class="secondary" style="padding:10px 14px;border-radius:10px;cursor:pointer">Restore backup<input type="file" id="restoreFile" accept=".json,application/json" hidden onchange="restoreBackup(event)"></label></div><p class="hint">Bot tokens are never included in the backup file. Keep downloaded backups private.</p></div></section>
 </div></main></div>
-<nav class="mobile-nav"><button onclick="page('dashboard')">⌂<small>Home</small></button><button onclick="page('compose')">＋<small>Create</small></button><button onclick="page('media')">▣<small>Media</small></button><button onclick="page('posts')">☷<small>Posts</small></button><button onclick="page('captions')">✦<small>AI</small></button></nav><div id="toast" style="position:fixed;bottom:20px;right:20px;background:#17243b;color:white;padding:12px 16px;border-radius:10px;display:none;z-index:8"></div>
+<nav class="mobile-nav"><button onclick="page('dashboard')">⌂<small>Home</small></button><button onclick="page('compose')">＋<small>Create</small></button><button onclick="page('media')">▣<small>Media</small></button><button onclick="page('scheduled')">◷<small>Schedule</small></button><button onclick="page('posts')">☷<small>All Posts</small></button><button onclick="page('captions')">✦<small>AI</small></button></nav><div id="toast" style="position:fixed;bottom:20px;right:20px;background:#17243b;color:white;padding:12px 16px;border-radius:10px;display:none;z-index:8"></div>
 <script>
 let AUTH_TOKEN=localStorage.getItem("tm_auth_token")||"",AUTH_MODE="login",DATA={channels:[],posts:[],templates:[]},filter="all",paused=false,month=new Date();
 const $=id=>document.getElementById(id);
@@ -782,5 +782,49 @@ button.danger{background:#fff0ef;color:#bd4c4c;border:1px solid #f7dedd}
  .mobile-nav button{flex:1;min-width:0;min-height:52px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:5px 3px;font-size:19px}
  .mobile-nav small{font-size:10px;color:#7d9486}
  [data-theme="dark"] .mobile-nav{background:#19271e;border-color:var(--line)}
+}
+</style><style id="mobile-scheduled-posts-parity">
+/* Mobile Scheduled Posts parity: expose the same schedule manager available on desktop */
+@media(max-width:900px){
+ .mobile-nav{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;gap:2px;padding:6px 3px calc(7px + env(safe-area-inset-bottom))}
+ .mobile-nav button{min-width:0!important;width:100%;padding:5px 1px!important;gap:3px!important;font-size:19px!important;white-space:nowrap}
+ .mobile-nav button small{font-size:9px!important;letter-spacing:-.2px}
+ #scheduled.view{display:block}
+ #scheduled .compose-hero{display:flex;align-items:center;min-height:0;padding:17px 18px;margin-bottom:13px}
+ #scheduled .compose-hero h2{font-size:21px;line-height:1.25;margin:5px 0}
+ #scheduled .compose-hero p{font-size:13px;line-height:1.45;margin:0}
+ #scheduled .hero-mark{flex:0 0 48px;width:48px;height:48px;font-size:27px}
+ #scheduled>.panel{padding:15px;margin-bottom:14px}
+ #scheduled>.panel>.toolbar{align-items:flex-start!important;gap:10px;flex-wrap:wrap}
+ #scheduled>.panel>.toolbar>div{min-width:0}
+ #scheduled>.panel>.toolbar h3{font-size:17px;margin-bottom:4px}
+ #scheduled>.panel>.toolbar .muted{font-size:12px}
+ #scheduled>.panel>.toolbar>button{width:100%;min-height:40px}
+ #scheduled .schedule-filter-four{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px;padding:13px;margin:12px 0;border-radius:15px}
+ #scheduled .schedule-filter-four .field{min-width:0;margin:0}
+ #scheduled .schedule-filter-four .field label{font-size:12px;margin-bottom:5px}
+ #scheduled .schedule-filter-four .field input{width:100%;min-width:0;min-height:45px;padding:9px 8px;font-size:14px}
+ #scheduled .schedule-filter-four .schedule-filter-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ #scheduled .schedule-filter-four .schedule-filter-actions button{width:100%;min-height:43px;padding:9px 7px;font-size:13px}
+ #scheduled #scheduledFilterHint{font-size:12px;margin:5px 0 12px}
+ #scheduled .scheduled-cards{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+ #scheduled .scheduled-card{width:100%;min-width:0;padding:16px;border-radius:17px;min-height:0}
+ #scheduled .scheduled-card-top{align-items:center;gap:8px}
+ #scheduled .scheduled-time{font-size:clamp(34px,9vw,46px)!important;line-height:1.05;letter-spacing:-1.2px}
+ #scheduled .scheduled-date{font-size:12px;margin-top:6px;line-height:1.35}
+ #scheduled .scheduled-card-top .status{font-size:10px;padding:6px 8px}
+ #scheduled .scheduled-channel{font-size:13px;margin-top:14px}
+ #scheduled .scheduled-message{font-size:14px;line-height:1.55;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0 14px}
+ #scheduled .scheduled-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:12px}
+ #scheduled .scheduled-actions button{width:100%;min-width:0;min-height:43px;padding:9px 7px;font-size:12px;white-space:normal}
+ .content{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+}
+@media(max-width:390px){
+ #scheduled .schedule-filter-four{gap:8px;padding:10px}
+ #scheduled .schedule-filter-four .field input{font-size:13px;padding:8px 6px}
+ #scheduled .scheduled-card{padding:14px}
+ #scheduled .scheduled-time{font-size:34px!important}
+ #scheduled .scheduled-actions button{font-size:11px}
+ .mobile-nav button small{font-size:8px!important}
 }
 </style></body></html>
