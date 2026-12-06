@@ -853,4 +853,11 @@ html,body{max-width:100%;overflow-x:clip}
  .content{padding-top:8px!important}
  #scheduled.view{margin-top:0!important}
 }
+</style><style id="scheduled-header-gap-direct-fix">
+/* The Scheduled Posts view is visibly offset below the sticky header.
+   Pull only this page up so its banner starts immediately below the header. */
+#scheduled.view{margin-top:-136px!important}
+@media(max-width:900px){
+ #scheduled.view{margin-top:-136px!important}
+}
 </style></body></html>
