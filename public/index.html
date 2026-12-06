@@ -789,7 +789,6 @@ button.danger{background:#fff0ef;color:#bd4c4c;border:1px solid #f7dedd}
  .mobile-nav{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;gap:2px;padding:6px 3px calc(7px + env(safe-area-inset-bottom))}
  .mobile-nav button{min-width:0!important;width:100%;padding:5px 1px!important;gap:3px!important;font-size:19px!important;white-space:nowrap}
  .mobile-nav button small{font-size:9px!important;letter-spacing:-.2px}
- #scheduled.view{display:block}
  #scheduled .compose-hero{display:flex;align-items:center;min-height:0;padding:17px 18px;margin-bottom:13px}
  #scheduled .compose-hero h2{font-size:21px;line-height:1.25;margin:5px 0}
  #scheduled .compose-hero p{font-size:13px;line-height:1.45;margin:0}
@@ -847,17 +846,10 @@ html,body{max-width:100%;overflow-x:clip}
 /* Hard reset inherited centering/spacing on the main content wrapper */
 .main{display:block!important}
 .content{display:block!important;margin:0!important;margin-top:0!important;align-self:flex-start!important;justify-self:stretch!important;max-width:none!important;padding-top:12px!important}
-#scheduled.view{display:block!important;margin:0!important;margin-top:0!important;padding-top:0!important;position:static!important;transform:none!important}
+#scheduled.view{margin:0!important;margin-top:0!important;padding-top:0!important;position:static!important;transform:none!important}
 #scheduled.view>.compose-hero{margin-top:0!important}
 @media(max-width:900px){
  .content{padding-top:8px!important}
  #scheduled.view{margin-top:0!important}
-}
-</style><style id="scheduled-header-gap-direct-fix">
-/* The Scheduled Posts view is visibly offset below the sticky header.
-   Pull only this page up so its banner starts immediately below the header. */
-#scheduled.view{margin-top:-136px!important}
-@media(max-width:900px){
- #scheduled.view{margin-top:-136px!important}
 }
 </style></body></html>
